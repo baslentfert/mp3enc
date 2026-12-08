@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="mp3enc-cs/mp3enc-cs.csproj" />
+  <Project Path="Mp3Encoder.Tests/Mp3Encoder.Tests.csproj" />
+  <Project Path="Mp3Encoder/Mp3Encoder.csproj" />
+</Solution>

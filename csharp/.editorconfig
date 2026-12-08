@@ -1,0 +1,13 @@
+root = true
+
+[*.cs]
+indent_style = space
+indent_size = 4
+charset = utf-8
+
+# The encoder keeps its data holders (bands, parameters, Huffman info, tuning knobs) as plain
+# public fields, mirroring the Rust structs one to one; properties add nothing here and the
+# hot loops read them millions of times.
+dotnet_diagnostic.CA1051.severity = none
+# Layouts.Long / Layouts.Short mirror the Rust names (long / short blocks).
+dotnet_diagnostic.CA1720.severity = none

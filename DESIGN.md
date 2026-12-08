@@ -1,4 +1,4 @@
-# MP3 encoder — shared design (Swift, Rust, Go)
+# MP3 encoder — shared design (Swift, Rust, Go, Kotlin, C#)
 
 Three independent implementations of the same MPEG-1 Layer III encoder, which also writes
 MPEG-2 LSF Layer III at 16 / 22.05 / 24 kHz (§12):
@@ -15,12 +15,14 @@ MPEG-2 LSF Layer III at 16 / 22.05 / 24 kHz (§12):
   + CLI `mp3enc-cpp`, **standard library only**; a port of the Rust code with bit-identical streams
   (same macOS libm, built with `-ffp-contract=off` and without fast-math; Rust `as` casts, `powi`,
   `f64::min/max` and the −0.0 start of `Iterator::sum` reproduced, see `cpp/src/util.hpp`).
+- `csharp/` — .NET 10 library `Mp3Encoder` + CLI `mp3enc-cs` + xUnit tests, no packages; a port of
+  the Rust code that writes bit-identical streams (only the LAME encoder string differs), §14
 
 All follow this document so their output is comparable. Constants marked *(tune)*
 are starting points; when one implementation retunes them, update this file.
 
 Shared, generated, do not hand-edit: `swift/Sources/MP3Core/Tables.swift`,
-`rust/src/tables.rs`, `go/mp3/tables.go`, `cpp/src/tables.{hpp,cpp}` (from `tools/gentables.py`; Huffman tables, scalefactor
+`rust/src/tables.rs`, `go/mp3/tables.go`, `cpp/src/tables.{hpp,cpp}`, `csharp/Mp3Encoder/Tables.cs` (from `tools/gentables.py`; Huffman tables, scalefactor
 band tables, exact analysis window; for Go also the libm-derived tables, §13). Tests: `tools/gensignals.py` → `testdata/*.wav`;
 `tools/compare.py src.wav a.mp3 [b.mp3…]` decodes with ffmpeg + mpg123 and reports
 decoder errors, alignment (must be lag 0 thanks to the LAME tag), length, SNR.
@@ -320,7 +322,7 @@ u32be bytes (whole stream including this frame), 100-byte TOC
 (`toc[i] = min(255, floor(256·offset(frame floor(i·nFrames/100)) / bytes))`, offsets from file start),
 u32be quality (VBR: V·10, CBR: 0). Then the 36-byte LAME extension:
 ```
-[0..8]   encoder string, 9 bytes: "LAMESwift" / "LAMERust " / "LAMEGo   " / "LAMEKotln" / "LAMECpp  " (ffmpeg only reads delays when it starts "LAME")
+[0..8]   encoder string, 9 bytes: "LAMESwift" / "LAMERust " / "LAMEGo   " / "LAMEKotln" / "LAMECpp  " / "LAMEC#   " (ffmpeg only reads delays when it starts "LAME")
 [9]      (revision 0 << 4) | method (1 = CBR, 4 = VBR)
 [10]     lowpass / 100
 [11..18] replay gain: zeros
@@ -522,3 +524,23 @@ Measured parity: 221/221 encodes (9 `testdata/*.wav` + 4 holdout items × 17 set
 edge cases (silence, clipping, DC, 0/1-sample files, 8/24/32-bit, float, EXTENSIBLE, 16–48 kHz,
 error messages, odd option values) and MP3_TUNE overrides identical to Rust; an amd64 build
 (no FMA) gives the same bytes as arm64.
+
+## 14. C# port: bit-exact floating point
+
+`csharp/` follows the Rust code operation by operation (f32 PCM converted to f64 at the same points,
+same summation order, `powi(2|4)` as `x·x` / `(x·x)·(x·x)`, Rust `as` saturation and `f64::round`
+half-away-from-zero via `RustMath`, `f64::min/max` that ignore NaN instead of `Math.Min/Max`,
+u32/i64 widths as in Rust). CoreCLR's `Math.Pow/Exp/Log/Log10/Log2/Sin/Cos/Atan/Sqrt` call the
+platform libm, like Rust, and RyuJIT does not contract into FMA. One trap: rustc/LLVM rewrites
+`2f64.powf(x)` to `exp2(x)` and `10f64.powf(x)` to `exp10(x)` (`__exp10` on macOS; `nm -u
+mp3enc-rust`), which differ from `pow` by 1 ulp on ~0.2% of arguments; `LibM.cs` calls the same
+two functions through function pointers. (LLVM may also merge `sin(x)`/`cos(x)` of one argument
+into `__sincos_stret`, which is not always equal to `sin`; the encoder has no such pair.)
+With that, 5.6 M libm results compared bit for bit between Rust and .NET.
+
+Measured parity: 221/221 encodes (9 `testdata/*.wav` + 4 holdout items × 17 settings) and 307 CLI
+edge cases (silence, full-scale square, DC, 0/1-sample and sub-frame files, 8/24/32-bit, float32/64
+incl. ±inf / NaN / 1e300 samples,
+EXTENSIBLE, mono, 16–48 kHz, `--lowpass nan/inf/-100`, error messages and exit codes, I/O errors,
+MP3_TUNE overrides) identical to Rust. Build is warning-free with `TreatWarningsAsErrors`,
+`AnalysisLevel latest-recommended`, `EnforceCodeStyleInBuild`; `dotnet format --verify-no-changes`.

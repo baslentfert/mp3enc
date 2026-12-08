@@ -10,6 +10,10 @@ Een eigen MPEG-1 Layer III (MP3) encoder, helemaal zelf geschreven, in meerdere 
 | Go | `go/` (package `mp3` + CLI `mp3enc-go`, alleen standaardbibliotheek) | `go build -C go -o bin/mp3enc-go ./cmd/mp3enc-go` | `go test -C go ./...` | bit-identiek aan Rust (op de encodernaam in de LAME-tag na) |
 | Kotlin | `kotlin/` (Gradle: module `lib` + CLI `mp3enc-kt`, JVM 17, geen libraries) | `cd kotlin && ./gradlew :cli:installDist` (of `:cli:fatJar`) | `cd kotlin && ./gradlew check` | bit-identiek aan Rust (op de encodernaam na); bruikbaar op Android |
 | C++ | `cpp/` (C++20: static library `mp3enc` + C-ABI `mp3enc.h` + CLI `mp3enc-cpp`, alleen standaardbibliotheek) | `cmake -S cpp -B cpp/build && cmake --build cpp/build` | `cpp/build/mp3enc-tests` (of `ctest --test-dir cpp/build`); met ASan/UBSan: `-DMP3ENC_SANITIZE=ON` | bit-identiek aan Rust (op de encodernaam na); `-ffp-contract=off`, geen fast-math |
+| C# | `csharp/` (library `Mp3Encoder` + CLI `mp3enc-cs` + xUnit-tests, .NET 10, geen packages) | `dotnet build -c Release csharp/Mp3Encoder.slnx` ¹ | `dotnet test csharp/Mp3Encoder.slnx` ¹ | bit-identiek aan Rust (op de encodernaam na); native binary via `dotnet publish -c Release -r osx-arm64 -p:PublishAot=true csharp/mp3enc-cs` |
+
+¹ Staat `dotnet` niet in je PATH, gebruik dan het volledige pad, bijv. `/usr/local/share/dotnet/dotnet`. De CLI
+staat daarna in `csharp/mp3enc-cs/bin/Release/net10.0/mp3enc-cs`.
 
 Alle volgen hetzelfde ontwerp: **[DESIGN.md](DESIGN.md)**.
 
@@ -22,6 +26,7 @@ mp3enc-go    (zelfde opties, invoer alleen WAV)
 mp3enc-kt    (zelfde opties, invoer alleen WAV; kotlin/cli/build/install/mp3enc-kt/bin/mp3enc-kt
               of java -jar kotlin/cli/build/libs/mp3enc-kt.jar)
 mp3enc-cpp   (zelfde opties, invoer alleen WAV; cpp/build/mp3enc-cpp)
+mp3enc-cs    (zelfde opties, invoer alleen WAV; csharp/mp3enc-cs/bin/Release/net10.0/mp3enc-cs)
 
   -b 128      constante bitrate (8 … 320 kbps; 8/16/24/144 alleen als MPEG-2 LSF)
   -V 2        variabele bitrate, 0 = beste kwaliteit … 9 = kleinste (standaard -V 2)
@@ -102,7 +107,7 @@ CBR 96–128 kbps en V5 coderen op 32 kHz; CBR ≤ 80 kbps en V6–V9 als MPEG-2
 Afstemmen: `tools/tune.py` (coördinaatzoektocht op PEAQ, met aparte testset), `tools/peaq_score.py`, `tools/sweep.py` (alle standen vs LAME).
 
 Snelheid (release, Apple Silicon, stereo): Swift ±150×, Rust ±250×, Go en Kotlin ±0,6–0,7× Rust, C++ ±1,0× Rust realtime
-(Kotlin plus ±0,3 s JVM-opstart).
+(Kotlin plus ±0,3 s JVM-opstart), C# ±0,55–0,6× Rust (JIT, ReadyToRun en Native AOT ongeveer gelijk).
 
 ## Mappen
 

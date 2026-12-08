@@ -14,3 +14,5 @@ kotlin/.gradle/
 kotlin/**/build/
 kotlin/.kotlin/
 cpp/build/
+csharp/**/bin/
+csharp/**/obj/

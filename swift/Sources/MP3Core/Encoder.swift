@@ -114,7 +114,7 @@ public final class MP3Encoder {
         switch rate {
         case .cbr(let kbps):
             let perCh = kbps / codedChannels
-            let table: [(Int, Double)] = [(48, 15000), (56, 15600), (64, 17000), (80, 17500), (96, 18600), (112, 19400), (128, 19700)]
+            let table: [(Int, Double)] = [(48, 15000), (56, 15600), (64, 17000), (80, 17500), (96, 18600), (112, 19400), (159, 19700)]
             return table.first(where: { perCh <= $0.0 })?.1 ?? 20500
         case .vbr(let v):
             return [19500, 19000, 18500, 18000, 17500, 16500, 15600, 14800, 12500, 11000][min(max(v, 0), 9)]
@@ -359,7 +359,7 @@ public final class MP3Encoder {
                 let maxSlot = Self.frameBytes(kbps: rates[14], sampleRate: sampleRate, padding: 0, lsf: lsf) - 4 - sideBytes
                 // LSF as Rust (DESIGN.md §12); MPEG-1 keeps its historical 8-bit margin, which
                 // only binds near 320 kbps.
-                let maxBits = min(4095, 8 * (maxSlot + resvBytes) / (ngr * nch) - (lsf ? 0 : 8))
+                let maxBits = min(4095, 8 * (maxSlot + resvBytes) / (ngr * nch))
                 var total = 0
                 for gr in 0..<ngr {
                     for ch in 0..<nch {

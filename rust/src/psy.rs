@@ -47,7 +47,7 @@ impl PartTables {
             let center = (b.lo + b.hi) as f64 / 2.0 * layout.line_hz;
             z[b.part] = bark(center);
             let min_line = (b.lo..b.hi)
-                .map(|i| 10f64.powf((ath_db((i as f64 + 0.5) * layout.line_hz) + ATH_OFFSET_DB) / 10.0))
+                .map(|i| 10f64.powf((ath_db((i as f64 + 0.5) * layout.line_hz) + crate::tuning::get().ath) / 10.0))
                 .fold(f64::INFINITY, f64::min);
             ath[b.part] = (b.hi - b.lo) as f64 * min_line;
         }
@@ -59,7 +59,8 @@ impl PartTables {
             }
         }
         let norm = (0..parts).map(|b| 1.0 / spread[b * parts..(b + 1) * parts].iter().sum::<f64>()).collect();
-        let tmn_db = z.iter().map(|&zb| (14.5 + zb).max(29.0)).collect();
+        let tn = crate::tuning::get();
+        let tmn_db = z.iter().map(|&zb| (tn.tmn_bark + zb).max(tn.tmn)).collect();
         PartTables { parts, spread, norm, ath, tmn_db }
     }
 }
@@ -126,13 +127,13 @@ impl Psy {
                 cl[i + 1] = cl[i] + p.ln();
             }
             for (t, band) in tonality.iter_mut().zip(layout.bands.iter()) {
-                let ext = band.width().max(8);
+                let ext = band.width().max(crate::tuning::get().ton_ext);
                 let lo = band.start.saturating_sub(ext);
                 let hi = (band.end + ext).min(576);
                 let n = (hi - lo) as f64;
                 let geo_over_mean = ((cl[hi] - cl[lo]) / n).exp() / ((cp[hi] - cp[lo]) / n);
                 let sfm = 10.0 * geo_over_mean.log10();
-                *t = ((-sfm - 6.0) / 24.0).clamp(0.0, 1.0);
+                *t = ((-sfm - crate::tuning::get().ton_lo) / crate::tuning::get().ton_range).clamp(0.0, 1.0);
             }
         }
         // Masker energy after the tonality-dependent offset: en · 10^(−o/10).
@@ -141,7 +142,7 @@ impl Psy {
             .iter()
             .zip(en.iter().zip(tonality.iter()))
             .map(|(band, (&e, &t))| {
-                let o = t * tabs.tmn_db[band.part] + (1.0 - t) * 6.0;
+                let o = t * tabs.tmn_db[band.part] + (1.0 - t) * crate::tuning::get().nmt;
                 e * 10f64.powf(-o / 10.0)
             })
             .collect();
@@ -179,11 +180,12 @@ impl Psy {
                 }
                 PrevThr::None => {}
             }
-            let floor = 10f64.powf(-SHORT_MAX_SNR / 10.0);
+            let floor = 10f64.powf(-crate::tuning::get().short_snr / 10.0);
+            let rise = crate::tuning::get().short_echo;
             for w in 0..3 {
                 for (sb, bf) in before.iter_mut().enumerate() {
                     let b = 3 * sb + w;
-                    thr[b] = thr[b].min(2.0 * *bf).max(en[b] * floor);
+                    thr[b] = thr[b].min(rise * *bf).max(en[b] * floor);
                     *bf = thr[b];
                 }
             }
@@ -191,7 +193,7 @@ impl Psy {
         } else {
             if let PrevThr::Long(prev) = &state.prev {
                 for (t, p) in thr.iter_mut().zip(prev.iter()) {
-                    *t = t.min(2.0 * p);
+                    *t = t.min(crate::tuning::get().long_echo * p);
                 }
             }
             let mut keep = [0.0; 22];

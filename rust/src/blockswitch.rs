@@ -32,7 +32,7 @@ pub fn detect_attacks(channels: &[Vec<f64>], n: usize) -> Vec<bool> {
             for k in 0..4 {
                 let s = 3 * g + k + 2;
                 let ek = e[s];
-                if ek > ATTACK_FLOOR && ek > ATTACK_RATIO * e[s - 1].max(e[s - 2]) {
+                if ek > ATTACK_FLOOR && ek > crate::tuning::get().attack_ratio * e[s - 1].max(e[s - 2]) {
                     *a = true;
                 }
             }

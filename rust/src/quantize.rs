@@ -265,7 +265,7 @@ impl<'a> Quantizer<'a> {
                     maxq = maxq.max(q);
                 }
             } else {
-                tail = tail.min(q + 210 + TAIL_SLACK);
+                tail = tail.min(q + 210 + crate::tuning::get().tail_slack);
             }
         }
         if maxq == i32::MIN {

@@ -145,11 +145,11 @@ pub fn encode(audio: &Audio, cfg: &Config) -> Result<Encoded, String> {
     let attacks = blockswitch::detect_attacks(&pcm, n_gr + 1);
     let types = blockswitch::block_types(&attacks, n_gr);
 
-    let lowpass = cfg.lowpass.unwrap_or_else(|| default_lowpass(cfg.rate, nch)).min(0.98 * fs as f64 / 2.0);
+    let lowpass = cfg.lowpass.unwrap_or_else(|| default_lowpass(cfg.rate, nch) * crate::tuning::get().lp_scale).min(0.98 * fs as f64 / 2.0);
     let layouts = Layouts::new(sr, fs);
     let mdct = Mdct::new(fs, lowpass, layouts.sfb_short);
     let q_db = match cfg.rate {
-        RateMode::Cbr(_) => 0.0,
+        RateMode::Cbr(_) => crate::tuning::get().cbr_q,
         RateMode::Vbr(v) => VBR_Q_BASE + VBR_Q_STEP * v as f64,
     };
     let psy = Psy::new(&layouts, q_db);
@@ -216,7 +216,7 @@ pub fn encode(audio: &Audio, cfg: &Config) -> Result<Encoded, String> {
                     pe_ms += psy::perceptual_entropy(layout, &en, &xmin_ms[gr]);
                 }
             }
-            if pe_ms < pe_lr {
+            if pe_ms < crate::tuning::get().ms_bias * pe_lr {
                 ms = true;
                 xr = xr_ms;
                 for (st, xm) in stats.iter_mut().zip(xmin_ms.iter()) {
@@ -251,7 +251,7 @@ pub fn encode(audio: &Audio, cfg: &Config) -> Result<Encoded, String> {
                     })
                     .collect();
                 let need: i64 = ideal.iter().map(|x| x.1).sum();
-                let factor = if gr == 0 { 0.6 } else { 1.0 };
+                let factor = if gr == 0 { crate::tuning::get().resv_frac } else { 1.0 };
                 let grant = need.min(mean_gr + (factor * resv_bits as f64) as i64);
                 let budgets: Vec<i64> = ideal
                     .iter()

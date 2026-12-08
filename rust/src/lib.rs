@@ -11,5 +11,6 @@ pub mod psy;
 pub mod quantize;
 pub mod reservoir;
 pub mod tables;
+pub mod tuning;
 pub mod wav;
 pub mod xing;

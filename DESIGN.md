@@ -5,6 +5,10 @@ MPEG-2 LSF Layer III at 16 / 22.05 / 24 kHz (§12):
 
 - `swift/` — Swift package, library `MP3Core` + executable `mp3enc-swift`
 - `rust/`  — Cargo crate, library + binary `mp3enc-rust`, **std only, no crates**
+- `kotlin/` — Gradle project (Kotlin/JVM 17), module `lib` + CLI `mp3enc-kt`; a port of the Rust
+  code that writes bit-identical streams (only the LAME encoder string differs). It uses
+  `StrictMath` (fdlibm): it differs from macOS libm in the last ulp for some inputs, which has not
+  changed a single output byte in any test (see `kotlin/…/LibM.kt`).
 
 Both follow this document so their output is comparable. Constants marked *(tune)*
 are starting points; when one implementation retunes them, update this file.
@@ -310,7 +314,7 @@ u32be bytes (whole stream including this frame), 100-byte TOC
 (`toc[i] = min(255, floor(256·offset(frame floor(i·nFrames/100)) / bytes))`, offsets from file start),
 u32be quality (VBR: V·10, CBR: 0). Then the 36-byte LAME extension:
 ```
-[0..8]   encoder string, 9 bytes: "LAMESwift" / "LAMERust " (ffmpeg only reads delays when it starts "LAME")
+[0..8]   encoder string, 9 bytes: "LAMESwift" / "LAMERust " / "LAMEKotln" (ffmpeg only reads delays when it starts "LAME")
 [9]      (revision 0 << 4) | method (1 = CBR, 4 = VBR)
 [10]     lowpass / 100
 [11..18] replay gain: zeros

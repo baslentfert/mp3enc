@@ -10,3 +10,6 @@ third_party/
 web/dist/
 go/bin/
 go/mp3enc-go
+kotlin/.gradle/
+kotlin/**/build/
+kotlin/.kotlin/

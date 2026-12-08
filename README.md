@@ -1,22 +1,23 @@
 # mp3encoder
 
-Een eigen MPEG-1 Layer III (MP3) encoder, helemaal zelf geschreven, in twee talen
+Een eigen MPEG-1 Layer III (MP3) encoder, helemaal zelf geschreven, in drie talen
 (bij lage bitrates ook MPEG-2 LSF, 16–24 kHz):
 
-| | Swift | Rust |
-|---|---|---|
-| map | `swift/` (library `MP3Core` + CLI `mp3enc-swift`) | `rust/` (crate + CLI `mp3enc-rust`, alleen std) |
-| bouwen | `swift build -c release --package-path swift` | `cargo build --release --manifest-path rust/Cargo.toml` |
-| tests | `swift test --package-path swift` | `cargo test --manifest-path rust/Cargo.toml` |
-| extra | leest alles wat macOS kan decoderen (FLAC, AIFF, M4A, MP3, elke sample rate) en schrijft `.m4a` via Apple's AAC-encoder | — |
+| | Swift | Rust | Go |
+|---|---|---|---|
+| map | `swift/` (library `MP3Core` + CLI `mp3enc-swift`) | `rust/` (crate + CLI `mp3enc-rust`, alleen std) | `go/` (package `mp3` + CLI `mp3enc-go`, alleen standaardbibliotheek) |
+| bouwen | `swift build -c release --package-path swift` | `cargo build --release --manifest-path rust/Cargo.toml` | `go build -C go -o bin/mp3enc-go ./cmd/mp3enc-go` |
+| tests | `swift test --package-path swift` | `cargo test --manifest-path rust/Cargo.toml` | `go test -C go ./...` |
+| extra | leest alles wat macOS kan decoderen (FLAC, AIFF, M4A, MP3, elke sample rate) en schrijft `.m4a` via Apple's AAC-encoder | — | uitvoer bit-identiek aan Rust (op de encodernaam in de LAME-tag na) |
 
-Beide volgen hetzelfde ontwerp: **[DESIGN.md](DESIGN.md)**.
+Alle drie volgen hetzelfde ontwerp: **[DESIGN.md](DESIGN.md)**.
 
 ## Gebruik
 
 ```
 mp3enc-swift [-b kbps | -V 0-9] [-m j|s|m] [--lowpass Hz] [--resample Hz] [--no-tag] [-q] invoer uitvoer.mp3
 mp3enc-rust  (zelfde opties, invoer alleen WAV)
+mp3enc-go    (zelfde opties, invoer alleen WAV)
 
   -b 128      constante bitrate (8 … 320 kbps; 8/16/24/144 alleen als MPEG-2 LSF)
   -V 2        variabele bitrate, 0 = beste kwaliteit … 9 = kleinste (standaard -V 2)
@@ -63,7 +64,7 @@ laat bewust ruis toe waar je die niet hoort.
 ### Resultaten vs LAME 3.100
 
 PEAQ (GstPEAQ, ODG: 0 = onhoorbaar … −4 = zeer storend) op 16 EBU SQAM-fragmenten die niet
-voor het afstemmen zijn gebruikt. Swift en Rust geven (vrijwel) identieke uitvoer.
+voor het afstemmen zijn gebruikt. Swift en Rust geven (vrijwel) identieke uitvoer; Go is bit-identiek aan Rust.
 
 | modus | deze encoder | LAME |
 |---|---|---|
@@ -96,10 +97,11 @@ CBR 96–128 kbps en V5 coderen op 32 kHz; CBR ≤ 80 kbps en V6–V9 als MPEG-2
 
 Afstemmen: `tools/tune.py` (coördinaatzoektocht op PEAQ, met aparte testset), `tools/peaq_score.py`, `tools/sweep.py` (alle standen vs LAME).
 
-Snelheid (release, Apple Silicon): Swift ±150×, Rust ±250× realtime voor stereo.
+Snelheid (release, Apple Silicon): Swift ±150×, Rust ±250×, Go ±100× realtime voor stereo (±0,6–0,7× Rust).
 
 ## Mappen
 
 - `tools/gentables.py` genereert de tabellen uit de standaard (Huffman, schaalfactorbanden,
-  analysevenster) voor zowel Swift als Rust, uit `reference/` (shine- en FFmpeg-bronnen).
+  analysevenster) voor Swift, Rust en Go, uit `reference/` (shine- en FFmpeg-bronnen). Voor Go
+  ook de tabellen met libm-waarden (cosinussen, machten, gehoordrempel), zodat die bit-gelijk zijn aan Rust.
 - `reference/` bevat alleen bronmateriaal voor de tabellen; het wordt niet meegecompileerd.

@@ -8,3 +8,5 @@ __pycache__/
 .DS_Store
 third_party/
 web/dist/
+go/bin/
+go/mp3enc-go

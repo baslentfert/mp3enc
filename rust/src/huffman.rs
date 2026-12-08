@@ -95,11 +95,12 @@ fn best_table(max: u32, cost: impl Fn(usize) -> u32) -> (usize, u32) {
             best = (t, c);
         }
     };
+    // Escape tables (16..31) may also be cheapest for values ≤ 15; INF costs rule out tables
+    // that cannot code `max`.
     if max <= 15 {
         SMALL.iter().for_each(|&t| consider(t));
-    } else {
-        (16..32).for_each(&mut consider);
     }
+    (16..32).for_each(&mut consider);
     debug_assert!(best.1 < INF);
     best
 }

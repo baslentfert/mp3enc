@@ -250,10 +250,12 @@ Huffman (part3), over xr index order:
   clipped to 2·big_values; r0 ∈ 0..15, r1 ∈ 0..7, r0+r1+2 ≤ 22. Search all (r0, r1) for the
   minimum bits (precompute per-sfb costs per table). Window switching (types 1,2,3):
   region0 = lines 0..35, region1 = rest (no region2).
-- Table per region by its max value v: v = 0 → table 0 (no bits). v ≤ 15: the cheapest of
-  tables {1,2,3,5,6,7,8,9,10,11,12,13,15} with `xlen − 1 ≥ v` (13 and 15 have xlen 16 →
-  up to 15 without escape). v > 15: cheapest of the smallest fitting table in 16..23 and in
-  24..31 (fits if `2^linbits − 1 ≥ v − 15`).
+- Table per region by its max value v: v = 0 → table 0 (no bits). Otherwise the cheapest of all
+  tables that can code v: {1,2,3,5,6,7,8,9,10,11,12,13,15} with `xlen − 1 ≥ v` (13 and 15 have
+  xlen 16 → up to 15 without escape) and 16..31 with `15 + 2^linbits − 1 ≥ v` (escape tables are
+  sometimes cheapest even for v ≤ 15). In the region search, track per table how many sfbs it
+  cannot code instead of adding ∞ to a prefix sum — otherwise a table unusable in a low sfb is
+  wrongly excluded from higher regions (this cost Swift ~10% of the bits on long blocks).
 - Pair (x, y) in table t: if linbits > 0 clamp to 15 for the index; code at index
   `x'·xlen + y'`; emit `code (lens bits)`, then for x: `linbits` bits of x−15 if t has linbits and x ≥ 15,
   sign bit if x ≠ 0; then the same for y.

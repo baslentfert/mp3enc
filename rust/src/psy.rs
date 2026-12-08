@@ -36,6 +36,8 @@ struct PartTables {
     ath: Vec<f64>,
     /// Tonal masking offset in dB per part: max(29, 14.5 + z).
     tmn_db: Vec<f64>,
+    /// Spectral tilt of the allowed noise: 10^(tilt·(z − 10)/10) (1.0 when tilt = 0).
+    tilt: Vec<f64>,
 }
 
 impl PartTables {
@@ -61,7 +63,8 @@ impl PartTables {
         let norm = (0..parts).map(|b| 1.0 / spread[b * parts..(b + 1) * parts].iter().sum::<f64>()).collect();
         let tn = crate::tuning::get();
         let tmn_db = z.iter().map(|&zb| (tn.tmn_bark + zb).max(tn.tmn)).collect();
-        PartTables { parts, spread, norm, ath, tmn_db }
+        let tilt = z.iter().map(|&zb| 10f64.powf(tn.tilt * (zb - 10.0) / 10.0)).collect();
+        PartTables { parts, spread, norm, ath, tmn_db, tilt }
     }
 }
 
@@ -205,7 +208,7 @@ impl Psy {
             .bands
             .iter()
             .zip(thr.iter())
-            .map(|(band, &t)| t.max(tabs.ath[band.part]) * self.q_gain)
+            .map(|(band, &t)| (t * tabs.tilt[band.part]).max(tabs.ath[band.part]) * self.q_gain)
             .collect();
         BandStats { en, xmin }
     }

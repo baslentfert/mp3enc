@@ -16,24 +16,25 @@ ENC = os.path.join(ROOT, "rust", "target", "release", "mp3enc-rust")
 PEAQ_DIR = os.path.join(ROOT, "third_party", "peaq-bin")
 OUT = os.path.join(ROOT, "out", "tune")
 
-# name: (default, step, min, max)
 PARAMS = {
-    "ath":          (-110.0, 4.0, -130.0, -90.0),
-    "tmn":          (29.0, 3.0, 12.0, 40.0),
-    "tmn_bark":     (14.5, 2.0, 5.0, 30.0),
-    "nmt":          (6.0, 1.5, 0.0, 15.0),
-    "ton_lo":       (6.0, 2.0, 0.0, 15.0),
-    "ton_range":    (24.0, 6.0, 6.0, 60.0),
-    "ton_ext":      (8, 4, 0, 32),
-    "long_echo":    (2.0, 1.0, 1.0, 20.0),
-    "short_echo":   (2.0, 1.0, 1.0, 20.0),
-    "short_snr":    (30.0, 4.0, 10.0, 60.0),
+    # name: (current default in rust/src/tuning.rs, step, min, max)
+    "ath":          (-106.0, 4.0, -130.0, -90.0),
+    "tmn":          (30.8, 3.0, 12.0, 40.0),
+    "tmn_bark":     (12.5, 2.0, 5.0, 30.0),
+    "nmt":          (13.125, 1.5, 0.0, 20.0),
+    "ton_lo":       (5.4, 2.0, 0.0, 15.0),
+    "ton_range":    (27.6, 6.0, 6.0, 60.0),
+    "ton_ext":      (27, 4, 0, 48),
+    "long_echo":    (2.25, 1.0, 1.0, 20.0),
+    "short_echo":   (3.9, 1.0, 1.0, 20.0),
+    "short_snr":    (27.6, 4.0, 10.0, 60.0),
     "tail_slack":   (8, 4, 0, 24),
-    "attack_ratio": (10.0, 3.0, 2.0, 40.0),
-    "ms_bias":      (1.0, 0.1, 0.5, 1.5),
-    "cbr_q":        (0.0, 3.0, -20.0, 10.0),
+    "attack_ratio": (2.0, 0.5, 1.2, 40.0),
+    "ms_bias":      (1.25, 0.1, 0.5, 1.6),
+    "cbr_q":        (-6.972, 3.0, -20.0, 10.0),
     "resv_frac":    (0.6, 0.15, 0.1, 1.0),
-    "lp_scale":     (1.0, 0.04, 0.8, 1.1),
+    "lp_scale":     (1.024, 0.04, 0.8, 1.1),
+    "tilt":         (0.95, 0.3, -2.0, 3.0),
 }
 INT_PARAMS = {"ton_ext", "tail_slack"}
 
@@ -117,7 +118,7 @@ def main():
         t0 = time.time()
         for rnd in range(a.rounds):
             improved = False
-            for name in PARAMS:
+            for name in sorted(PARAMS, key=lambda n: n != "tilt"):  # newest parameter first
                 for sign in (+1, -1):
                     cand = dict(params)
                     cand[name] = clamp(name, params[name] + sign * steps[name])

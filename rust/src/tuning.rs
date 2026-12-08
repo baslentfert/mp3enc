@@ -33,27 +33,34 @@ pub struct Tuning {
     pub resv_frac: f64,
     /// Multiplier on the default lowpass frequency.
     pub lp_scale: f64,
+    /// Allowed-noise tilt in dB per bark relative to bark 10 (positive: more noise up high).
+    pub tilt: f64,
+    /// VBR quality offset: Q_DB = vbr_base + 3.3·V.
+    pub vbr_base: f64,
 }
 
 impl Default for Tuning {
     fn default() -> Self {
         Tuning {
-            ath: -110.0,
-            tmn: 29.0,
-            tmn_bark: 14.5,
-            nmt: 6.0,
-            ton_lo: 6.0,
-            ton_range: 24.0,
-            ton_ext: 8,
-            long_echo: 2.0,
-            short_echo: 2.0,
-            short_snr: 30.0,
+            // Tuned on PEAQ ODG over EBU SQAM (tools/tune.py, CBR 96 + 128 kbps).
+            ath: -106.0,
+            tmn: 30.8,
+            tmn_bark: 12.5,
+            nmt: 13.125,
+            ton_lo: 5.4,
+            ton_range: 27.6,
+            ton_ext: 27,
+            long_echo: 2.25,
+            short_echo: 3.9,
+            short_snr: 27.6,
             tail_slack: 8,
-            attack_ratio: 10.0,
-            ms_bias: 1.0,
-            cbr_q: 0.0,
+            attack_ratio: 2.0,
+            ms_bias: 1.25,
+            cbr_q: -6.972,
             resv_frac: 0.6,
-            lp_scale: 1.0,
+            lp_scale: 1.024,
+            tilt: 0.95,
+            vbr_base: -15.5,
         }
     }
 }
@@ -82,6 +89,8 @@ impl Tuning {
                 "cbr_q" => t.cbr_q = x,
                 "resv_frac" => t.resv_frac = x,
                 "lp_scale" => t.lp_scale = x,
+                "tilt" => t.tilt = x,
+                "vbr_base" => t.vbr_base = x,
                 other => panic!("MP3_TUNE: unknown parameter {other}"),
             }
         }

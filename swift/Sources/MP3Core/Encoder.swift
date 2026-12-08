@@ -80,11 +80,12 @@ public final class MP3Encoder {
             let perCh = kbps / nch
             let table: [(Int, Double)] = [(48, 15000), (56, 15600), (64, 17000), (80, 17500), (96, 18600), (112, 19400), (128, 19700)]
             lp = table.first(where: { perCh <= $0.0 })?.1 ?? 20500
-            qualityFactor = 1
+            qualityFactor = pow(10, Tuning.cbrQualityDB / 10)
         case .vbr(let v):
             lp = [19500, 19000, 18500, 18000, 17500, 16500, 15600, 14800, 12500, 11000][min(max(v, 0), 9)]
             qualityFactor = pow(10, Tuning.vbrQualityDB(v) / 10)
         }
+        lp *= Tuning.lowpassScale
         if let l = cfg.lowpass { lp = l }
         cutoff = min(lp, 0.98 * Double(sampleRate) / 2)
     }
@@ -177,6 +178,10 @@ public final class MP3Encoder {
             for gr in 0..<2 {
                 for ch in 0..<nch {
                     let r = psy.analyze(xr[gr][ch], type: types[gr], channel: ch)
+                    if let d = ProcessInfo.processInfo.environment["MP3_DBG_FRAME"], Int(d) == f {
+                        let fmt = { (v: [Double]) in v.map { String(format: "%.1f", 10 * log10($0 + 1e-30)) }.joined(separator: " ") }
+                        FileHandle.standardError.write("gr\(gr) ch\(ch) bt\(types[gr])\n  en   \(fmt(r.energy))\n  xmin \(fmt(r.xmin))\n".data(using: .utf8)!)
+                    }
                     energy[gr].append(r.energy)
                     xmin[gr].append(r.xmin.map { $0 * qualityFactor })
                 }
@@ -205,7 +210,7 @@ public final class MP3Encoder {
                         peMS += PsyModel.perceptualEntropy(layout, energy: msEnergy[gr][ch], xmin: shared)
                     }
                 }
-                if peMS < peLR {
+                if peMS < Tuning.msBias * peLR {
                     useMS = true
                     stats.msFrames += 1
                     for gr in 0..<2 {
@@ -249,7 +254,11 @@ public final class MP3Encoder {
                     for ch in 0..<nch {
                         let budget = need <= grant ? ideal[ch] : grant * ideal[ch] / max(need, 1)
                         let fill = over > 0 ? min(4095, ideal[ch] + over / nch) : 0
+                        let idealGG = gcs[gr][ch].globalGain
                         quant.fit(&gcs[gr][ch], maxBits: min(4095, max(budget, fill)), fillTarget: fill)
+                        if let d = ProcessInfo.processInfo.environment["MP3_DBG_FRAME"], Int(d) == f {
+                            FileHandle.standardError.write("RC gr\(gr) ch\(ch) resv=\(resvBits) need=\(need) grant=\(grant) over=\(over) ideal_gg=\(idealGG) ideal_bits=\(ideal[ch]) budget=\(budget) final_gg=\(gcs[gr][ch].globalGain) bits=\(gcs[gr][ch].bits) sf=\(Array(gcs[gr][ch].sf[0..<21]))\n".data(using: .utf8)!)
+                        }
                         used += gcs[gr][ch].bits
                     }
                     resvBits += meanGr - used

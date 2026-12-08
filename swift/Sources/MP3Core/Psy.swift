@@ -17,6 +17,8 @@ struct BandLayout {
     let ath: [Double]
     /// spread[b] = [(masker j, linear spreading weight)], same window only.
     let spread: [[(Int, Double)]]
+    /// Allowed-noise tilt factor 10^(tilt·(z − 10)/10).
+    let tilt: [Double]
     /// 1 / Σ spreading weights, so a flat spectrum is not over-masked (ISO model 2 renormalization).
     let spreadNorm: [Double]
 
@@ -61,6 +63,7 @@ struct BandLayout {
                 return db < -60 ? nil : (j, pow(10, db / 10))
             }
         }
+        tilt = bark.map { pow(10, Tuning.tiltDBPerBark * ($0 - 10) / 10) }
         spreadNorm = spread.map { 1 / $0.reduce(0) { $0 + $1.1 } }
     }
 
@@ -116,7 +119,8 @@ struct PsyModel {
             // Tonality from the spectral flatness of a neighbourhood of at least ±8 lines (same
             // window), so the leakage skirt of a tone counts as tonal rather than as noise.
             let a = layout.start[b], e = layout.end[b]
-            let lo = max(a - max(8, e - a), layout.windowStart[b]), hi = min(e + max(8, e - a), layout.windowEnd[b])
+            let ext = max(Tuning.tonalityExtLines, e - a)
+            let lo = max(a - ext, layout.windowStart[b]), hi = min(e + ext, layout.windowEnd[b])
             var sum = 0.0, logSum = 0.0
             for i in lo..<hi {
                 let p = xr[i] * xr[i] + 1e-14
@@ -125,8 +129,8 @@ struct PsyModel {
             }
             let width = Double(hi - lo)
             let sfm = 10 * log10(exp(logSum / width) / (sum / width))
-            let tonality = type == .short ? 0 : min(max((-sfm - 6) / 24, 0), 1)
-            let offsetDB = tonality * max(Tuning.toneMaskOffsetDB, 14.5 + layout.bark[b]) + (1 - tonality) * Tuning.noiseMaskOffsetDB
+            let tonality = type == .short ? 0 : min(max((-sfm - Tuning.tonalityLowDB) / Tuning.tonalityRangeDB, 0), 1)
+            let offsetDB = tonality * max(Tuning.toneMaskOffsetDB, Tuning.toneMaskBarkDB + layout.bark[b]) + (1 - tonality) * Tuning.noiseMaskOffsetDB
             masker[b] = en[b] * pow(10, -offsetDB / 10)
         }
         var thr = [Double](repeating: 0, count: n)
@@ -136,7 +140,7 @@ struct PsyModel {
             thr[b] = t * layout.spreadNorm[b]
         }
         if type == .short {
-            // Pre-echo control across short windows: a window's threshold may rise at most 2x
+            // Pre-echo control across short windows: a window's threshold may rise at most shortPreEchoRatio
             // above the window before it (window 0: the previous granule), but never below
             // energy·10^(-maxSNR/10) so a short granule is not starved.
             let floorFactor = pow(10, -Tuning.shortMaxSNRDB / 10)
@@ -156,7 +160,7 @@ struct PsyModel {
                 }
                 for w in 0..<3 {
                     let b = 3 * sb + w
-                    thr[b] = max(min(thr[b], 2 * before), en[b] * floorFactor)
+                    thr[b] = max(min(thr[b], Tuning.shortPreEchoRatio * before), en[b] * floorFactor)
                     before = thr[b]
                 }
             }
@@ -165,11 +169,11 @@ struct PsyModel {
         } else {
             prevShortThr[channel] = nil
             if let prev = prevThr[channel] {
-                for b in 0..<n { thr[b] = min(thr[b], 2 * prev[b]) }
+                for b in 0..<n { thr[b] = min(thr[b], Tuning.longPreEchoRatio * prev[b]) }
             }
             prevThr[channel] = thr
         }
-        let xmin = (0..<n).map { max(thr[$0], layout.ath[$0]) }
+        let xmin = (0..<n).map { max(thr[$0] * layout.tilt[$0], layout.ath[$0]) }
         return (en, xmin)
     }
 
@@ -183,17 +187,31 @@ struct PsyModel {
     }
 }
 
-/// Tunable constants (DESIGN.md "(tune)" values).
+/// Perceptual tuning (DESIGN.md §5/§12). Tuned on PEAQ ODG over EBU SQAM with tools/tune.py
+/// (CBR 96 + 128 kbps); identical to rust/src/tuning.rs defaults.
 public enum Tuning {
-    static let athOffsetDB = -110.0
-    /// Tone-masking-noise offset (at least 14.5 + bark, Johnston), noise-masking-noise offset.
-    static let toneMaskOffsetDB = 29.0
-    static let noiseMaskOffsetDB = 6.0
-    static let attackRatio = 10.0
+    static let athOffsetDB = -106.0
+    /// Tone-masking offset max(tmn, tmnBark + z), noise-masking offset.
+    static let toneMaskOffsetDB = 30.8
+    static let toneMaskBarkDB = 12.5
+    static let noiseMaskOffsetDB = 13.125
+    /// Tonality = clamp((−sfm − tonalityLowDB) / tonalityRangeDB, 0, 1) over band ± max(W, tonalityExtLines).
+    static let tonalityLowDB = 5.4
+    static let tonalityRangeDB = 27.6
+    static let tonalityExtLines = 27
+    static let longPreEchoRatio = 2.25
+    static let shortPreEchoRatio = 3.9
+    static let shortMaxSNRDB = 27.6
+    static let attackRatio = 2.0
     static let attackFloor = 192.0 * 40 * 40
     static let tailSlack = 8
-    static let shortMaxSNRDB = 30.0
-    static let vbrBaseDB = -13.0
-    static let vbrStepDB = 1.5
+    /// MS is used when PE_MS < msBias · PE_LR.
+    static let msBias = 1.25
+    static let cbrQualityDB = -6.972
+    static let lowpassScale = 1.024
+    /// Allowed-noise tilt, dB per bark relative to bark 10.
+    static let tiltDBPerBark = 0.95
+    static let vbrBaseDB = -15.5
+    static let vbrStepDB = 3.3
     static func vbrQualityDB(_ v: Int) -> Double { vbrBaseDB + vbrStepDB * Double(v) }
 }

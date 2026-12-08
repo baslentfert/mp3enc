@@ -23,9 +23,11 @@ struct GranuleChannel {
 /// Noise-shaped quantization and bit counting for one granule/channel (DESIGN.md §7).
 struct Quantizer {
     static let pow43: [Double] = (0...8206).map { pow(Double($0), 4.0 / 3.0) }
-    /// 2^(q/4) and 2^(-3q/16) for q = -210...45 at index q+210.
-    static let stepAmp: [Double] = (0..<256).map { pow(2, Double($0 - 210) / 4) }
-    static let stepInv34: [Double] = (0..<256).map { pow(2, -0.75 * Double($0 - 210) / 4) }
+    /// 2^(q/4) and 2^(-3q/16) for q = qMin...45 at index q - qMin. With gain 0 and scalefactors
+    /// the decoder's step goes below -210 (down to -210 - 4·(15+3)).
+    static let qMin = -290
+    static let stepAmp: [Double] = (qMin...45).map { pow(2, Double($0) / 4) }
+    static let stepInv34: [Double] = (qMin...45).map { pow(2, -0.75 * Double($0) / 4) }
     static let pretab = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 3, 2, 0]
     static let slen1 = [0, 0, 0, 0, 3, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4]
     static let slen2 = [0, 1, 2, 3, 0, 1, 2, 3, 1, 2, 3, 1, 2, 3, 2, 3]
@@ -45,7 +47,7 @@ struct Quantizer {
     /// Noise energy of band [a, b) quantized with step q; +inf if a value overflows 8191.
     private func noise(_ gc: GranuleChannel, _ a: Int, _ b: Int, _ q: Int) -> Double {
         let x34 = gc.x34, xabs = gc.xabs
-        let inv = Self.stepInv34[q + 210], amp = Self.stepAmp[q + 210]
+        let inv = Self.stepInv34[q - Self.qMin], amp = Self.stepAmp[q - Self.qMin]
         var n = 0.0
         for i in a..<b {
             let v = x34[i] * inv + 0.4054
@@ -105,8 +107,7 @@ struct Quantizer {
                 } else if b < 21 {
                     q -= mult * (gc.sf[b] + gc.preflag * Self.pretab[b])
                 }
-                q = max(q, -210)  // cannot go finer than gain 0
-                let inv = Self.stepInv34[min(q, 45) + 210]
+                let inv = Self.stepInv34[min(max(q, Self.qMin), 45) - Self.qMin]
                 for i in layout.start[b]..<layout.end[b] {
                     let v = x34[i] * inv + 0.4054
                     if v >= 8192 { ok = false; ix[i] = 8191 } else { ix[i] = Int32(v) }
@@ -165,23 +166,21 @@ struct Quantizer {
         for b in 0..<n { q[b] = bandStep(gc, layout.start[b], layout.end[b], xmin[b]) }
         func hasSF(_ b: Int) -> Bool { isShort ? b / 3 < 12 : b < 21 }
 
-        var best: (gg: Int, scs: Int)?
+        // The gain is set by the coarsest scalefactor band that actually needs coding; bands
+        // already below their allowed noise (q = 45) and the tail band (no scalefactor) do not
+        // raise it. The tail band only caps it (with TAIL_SLACK).
+        let sfQ = (0..<n).filter(hasSF).map { q[$0] }
+        let maxQ = sfQ.filter { $0 < 45 }.max() ?? sfQ.max() ?? 45
+        var tail = Int.max
+        for b in 0..<n where !hasSF(b) { tail = min(tail, q[b] + 210 + Tuning.tailSlack) }
         for scs in 0...1 {
             let mult = scs == 0 ? 2 : 4
-            // Bands already below their allowed noise (q = 45, coded as zeros) do not set the gain.
-            var gg = (q.filter { $0 < 45 }.max() ?? 45) + 210
-            for b in 0..<n {
-                if hasSF(b) {
-                    gg = min(gg, q[b] + 210 + mult * Self.sfMax(b, short: isShort))
-                } else {
-                    gg = min(gg, q[b] + 210 + Tuning.tailSlack)
-                }
-            }
-            gg = min(max(gg, 0), 255)
-            if best == nil || gg > best!.gg { best = (gg, scs) }
+            var limit = Int.max
+            for b in 0..<n where hasSF(b) { limit = min(limit, q[b] + 210 + mult * Self.sfMax(b, short: isShort)) }
+            gc.globalGain = min(max(min(maxQ + 210, limit, tail), 0), 255)
+            gc.scalefacScale = scs
+            if limit >= maxQ + 210 { break }  // no band hit its scalefactor limit with scale 0
         }
-        gc.globalGain = best!.gg
-        gc.scalefacScale = best!.scs
         gc.preflag = 0
         let mult = gc.scalefacScale == 0 ? 2 : 4
         for i in 0..<39 { gc.sf[i] = 0 }
@@ -206,12 +205,12 @@ struct Quantizer {
             var probe = gc
             probe.globalGain = hi
             if (evaluate(&probe) ?? Int.max) > maxBits {
-                // Even silence-level quantization does not fit: drop the scalefactors too.
+                // Scalefactors too costly: fall back to flat quantization over the whole gain range.
                 for i in 0..<39 { probe.sf[i] = 0 }
                 probe.preflag = 0
+                probe.scalefacScale = 0
                 evaluate(&probe)
-                gc = probe
-                return
+                lo = -1
             }
             var fitted = probe
             while hi - lo > 1 {

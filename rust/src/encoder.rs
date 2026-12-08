@@ -50,9 +50,8 @@ pub struct Encoded {
     pub lowpass: f64,
 }
 
-/// *(tune)* VBR quality offset: Q_DB = VBR_Q_BASE + VBR_Q_STEP · V.
-pub const VBR_Q_BASE: f64 = -13.0;
-pub const VBR_Q_STEP: f64 = 1.5;
+/// VBR quality offset step per V level: Q_DB = tuning.vbr_base + VBR_Q_STEP · V (calibrated to LAME bitrates).
+pub const VBR_Q_STEP: f64 = 3.3;
 
 fn default_lowpass(rate: RateMode, nch: usize) -> f64 {
     match rate {
@@ -150,7 +149,7 @@ pub fn encode(audio: &Audio, cfg: &Config) -> Result<Encoded, String> {
     let mdct = Mdct::new(fs, lowpass, layouts.sfb_short);
     let q_db = match cfg.rate {
         RateMode::Cbr(_) => crate::tuning::get().cbr_q,
-        RateMode::Vbr(v) => VBR_Q_BASE + VBR_Q_STEP * v as f64,
+        RateMode::Vbr(v) => crate::tuning::get().vbr_base + VBR_Q_STEP * v as f64,
     };
     let psy = Psy::new(&layouts, q_db);
 
@@ -192,6 +191,11 @@ pub fn encode(audio: &Audio, cfg: &Config) -> Result<Encoded, String> {
                 mdct.transform(&st.prev_sb, &sb, bt[gr], &mut xr[gr][ch]);
                 st.prev_sb = sb;
                 stats[gr].push(psy.analyze(&mut st.psy, layouts.for_block(bt[gr]), &xr[gr][ch]));
+                if std::env::var("MP3_DBG_FRAME").ok().and_then(|v| v.parse::<usize>().ok()) == Some(k) {
+                    let s = stats[gr].last().unwrap();
+                    let f = |v: &Vec<f64>| v.iter().map(|x| format!("{:.1}", 10.0 * (x + 1e-30).log10())).collect::<Vec<_>>().join(" ");
+                    eprintln!("gr{gr} ch{ch} bt{:?}\n  en   {}\n  xmin {}", bt[gr], f(&s.en), f(&s.xmin));
+                }
             }
         }
 
@@ -252,7 +256,8 @@ pub fn encode(audio: &Audio, cfg: &Config) -> Result<Encoded, String> {
                     .collect();
                 let need: i64 = ideal.iter().map(|x| x.1).sum();
                 let factor = if gr == 0 { crate::tuning::get().resv_frac } else { 1.0 };
-                let grant = need.min(mean_gr + (factor * resv_bits as f64) as i64);
+                // Granule 1 keeps 8 bits back for the byte padding at the end of the frame.
+                let grant = need.min(mean_gr + (factor * resv_bits as f64) as i64 - if gr == 1 { 8 } else { 0 });
                 let budgets: Vec<i64> = ideal
                     .iter()
                     .map(|&(_, b)| if need <= grant { b } else { grant * b / need.max(1) }.min(4095))
@@ -269,6 +274,10 @@ pub fn encode(audio: &Audio, cfg: &Config) -> Result<Encoded, String> {
                         p.clone()
                     };
                     let c = q.finish(&p);
+                    if std::env::var("MP3_DBG_FRAME").ok().and_then(|v| v.parse::<usize>().ok()) == Some(k) {
+                        eprintln!("RC gr{gr} ch{ch} resv={resv_bits} need={need} grant={grant} over={over} ideal_gg={} ideal_bits={} budget={} final_gg={} bits={} sf={:?}",
+                            ideal[ch].0.gg, ideal[ch].1, budgets[ch], p.gg, c.part2_3_length(), &p.sf[..21]);
+                    }
                     used += c.part2_3_length() as i64;
                     coded[gr].push(c);
                 }

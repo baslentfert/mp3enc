@@ -11,7 +11,7 @@ struct HuffInfo {
 
 enum Huffman {
     static let smallTables = [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15]
-    static let candidates = smallTables + Array(16...31)
+    static let candidates = [0] + smallTables + Array(16...31)  // 0: all-zero region, no bits
     /// Largest value each table can code (-1 for unusable tables).
     static let capacity: [Int] = (0..<34).map { t in
         let h = Tables.huffman[t]
@@ -52,8 +52,9 @@ enum Huffman {
     /// Tables worth trying for a region whose largest value is m.
     static func tablesFor(_ m: Int) -> [Int] {
         if m == 0 { return [0] }
-        if m <= 15 { return smallTables.filter { capacity[$0] >= m } }
-        var r = [Int]()
+        // Escape tables can be cheapest even for m ≤ 15; within a family the smallest fitting
+        // linbits is always cheapest.
+        var r = m <= 15 ? smallTables.filter { capacity[$0] >= m } : []
         if let t = (16...23).first(where: { capacity[$0] >= m }) { r.append(t) }
         if let t = (24...31).first(where: { capacity[$0] >= m }) { r.append(t) }
         return r
@@ -106,23 +107,28 @@ enum Huffman {
             var k = 0
             while k < 22 && sfbLong[k] < bvEnd { k += 1 }
             let nt = candidates.count
-            // prefix[t][s] = bits of sfb 0..<s with candidate t (Int.max/2 when not codable).
+            // prefix[t][s] = bits of sfb 0..<s with candidate t, counting only sfbs the table can
+            // code; invalid[t][s] = number of sfbs in 0..<s it cannot code. A table is usable for a
+            // region only if it can code every sfb in it (an unusable low sfb must not rule the
+            // table out for higher regions).
             let inf = Int.max / 4
             var prefix = [[Int]](repeating: [Int](repeating: 0, count: k + 1), count: nt)
+            var invalid = prefix
             for s in 0..<k {
                 let a = sfbLong[s], b = min(sfbLong[s + 1], bvEnd)
                 let m = maxValue(ix, a, b)
                 for (ti, t) in candidates.enumerated() {
-                    let cost = capacity[t] >= m ? rangeBits(ix, a, b, table: t) : inf
-                    prefix[ti][s + 1] = min(inf, prefix[ti][s] + cost)
+                    let ok = capacity[t] >= m
+                    prefix[ti][s + 1] = prefix[ti][s] + (ok ? rangeBits(ix, a, b, table: t) : 0)
+                    invalid[ti][s + 1] = invalid[ti][s] + (ok ? 0 : 1)
                 }
             }
             func region(_ s: Int, _ e: Int) -> (table: Int, bits: Int) {
                 if s >= e { return (0, 0) }
                 var best = (table: 0, bits: inf)
-                for ti in 0..<nt {
+                for ti in 0..<nt where invalid[ti][e] == invalid[ti][s] {
                     let bits = prefix[ti][e] - prefix[ti][s]
-                    if prefix[ti][e] < inf && bits < best.bits { best = (candidates[ti], bits) }
+                    if bits < best.bits { best = (candidates[ti], bits) }
                 }
                 return best
             }

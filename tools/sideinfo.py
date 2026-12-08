@@ -28,7 +28,7 @@ def frames(path):
             for ch in range(nch):
                 e = dict(p23=b.r(12), bv=b.r(9), gg=b.r(8), sfc=b.r(4))
                 if b.r(1):
-                    e["bt"] = b.r(2); b.r(1); e["ts"] = (b.r(5), b.r(5)); b.r(9)
+                    e["bt"] = b.r(2); b.r(1); e["ts"] = (b.r(5), b.r(5)); e["sbg"] = (b.r(3), b.r(3), b.r(3))
                 else:
                     e["bt"] = 0; e["ts"] = (b.r(5), b.r(5), b.r(5)); e["reg"] = (b.r(4), b.r(3))
                 e["pre"], e["scs"], e["c1"] = b.r(1), b.r(1), b.r(1)

@@ -319,5 +319,10 @@ Measure TOTAL_LAG once (encode a click, decode with `--no-tag` via ffmpeg, find 
 - In CBR fill, `maxBits` must be raised to the fill target, or the fill never happens.
 - When disabling a multiplicative limit for a test, `1e30 · 0` is still 0 — an earlier
   "rule does not help" conclusion came from exactly that (found by the Rust implementation).
+- subblock_gain was tried (gain follows the coarsest short window, finer windows get
+  subblock_gain, iterated with the band limits): used in 25–75% of short granules but PEAQ on
+  the SQAM holdout unchanged (CBR 128 −1.157 vs −1.153, V2 identical) and castanets pre-echo
+  slightly worse. Our per-band, per-window scalefactors already shape the noise; subblock_gain
+  only re-signals the same steps. Not kept.
 - Real-audio clips for tuning: `testdata/real_horn.wav`, `testdata/real_speech.wav`;
   `tools/preecho.py out.mp3` measures pre-echo on castanets_mono (LAME V2: −60 dB).

@@ -458,6 +458,21 @@ Encoded encode_at(const Audio& audio, const Config& cfg) {
 }  // namespace
 
 Encoded encode(const Audio& audio, const Config& cfg) {
+    // Non-finite or absurdly loud input (±inf in a float WAV) would overflow the quantizer:
+    // NaN becomes 0, everything else is clamped to ±SAMPLE_LIMIT (comparisons in float).
+    const auto out_of_range = [](float s) { return !(std::fabs(s) <= SAMPLE_LIMIT); };
+    if (std::ranges::any_of(audio.channels, [&](const auto& c) { return std::ranges::any_of(c, out_of_range); })) {
+        Audio clean;
+        clean.sample_rate = audio.sample_rate;
+        for (const auto& c : audio.channels) {
+            std::vector<float> out(c.size());
+            std::transform(c.begin(), c.end(), out.begin(), [](float s) {
+                return std::isnan(s) ? 0.0f : std::clamp(s, -SAMPLE_LIMIT, SAMPLE_LIMIT);
+            });
+            clean.channels.push_back(std::move(out));
+        }
+        return encode(clean, cfg);
+    }
     // Low rates: resample 44.1/48 kHz to 32 kHz (or an MPEG-2 LSF rate) first (finer
     // frequency resolution, less overhead per second).
     const std::size_t coded_ch = (audio.channels.size() == 1 || cfg.channel_mode == ChannelMode::Mono) ? 1 : 2;

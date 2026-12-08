@@ -214,9 +214,48 @@ func (c *cbrFrames) next() bool {
 	return false
 }
 
+// SampleLimit is the largest sample magnitude in int16 units (64× full scale, +36 dBFS).
+// Louder or non-finite input (±inf in a float WAV) would overflow the quantizer; NaN becomes 0.
+const SampleLimit float32 = 2_097_152.0
+
+// sanitize returns audio with NaN mapped to 0 and samples clamped to ±SampleLimit, or audio
+// itself when every sample is already within range.
+func sanitize(audio *Audio) *Audio {
+	clean := true
+	for _, c := range audio.Channels {
+		for _, s := range c {
+			if !(float32(math.Abs(float64(s))) <= SampleLimit) {
+				clean = false
+			}
+		}
+	}
+	if clean {
+		return audio
+	}
+	chans := make([][]float32, len(audio.Channels))
+	for i, c := range audio.Channels {
+		out := make([]float32, len(c))
+		for j, s := range c {
+			switch {
+			case s != s:
+				out[j] = 0
+			case s > SampleLimit:
+				out[j] = SampleLimit
+			case s < -SampleLimit:
+				out[j] = -SampleLimit
+			default:
+				out[j] = s
+			}
+		}
+		chans[i] = out
+	}
+	return &Audio{SampleRate: audio.SampleRate, Channels: chans}
+}
+
 // Encode encodes audio. Low rates resample 44.1/48 kHz to 32 kHz (or an MPEG-2 LSF rate)
 // first (finer frequency resolution, less overhead per second).
 func Encode(audio *Audio, cfg Config) (*Encoded, error) {
+	audio = sanitize(audio)
 	codedCh := 2
 	if len(audio.Channels) == 1 || cfg.ChannelMode == Mono {
 		codedCh = 1

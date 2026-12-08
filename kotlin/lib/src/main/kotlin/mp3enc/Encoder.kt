@@ -143,7 +143,20 @@ public object Encoder {
         }
     }
 
+    /**
+     * Largest sample magnitude in int16 units (64× full scale, +36 dBFS). Louder or non-finite
+     * input (±inf in a float WAV) would overflow the quantizer; NaN becomes 0.
+     */
+    public const val SAMPLE_LIMIT: Float = 2_097_152.0f
+
     public fun encode(audio: Audio, cfg: Config): Encoded {
+        if (audio.channels.any { c -> c.any { !(Math.abs(it) <= SAMPLE_LIMIT) } }) {
+            val channels = Array(audio.channels.size) { c ->
+                val src = audio.channels[c]
+                FloatArray(src.size) { val s = src[it]; if (s.isNaN()) 0.0f else s.coerceIn(-SAMPLE_LIMIT, SAMPLE_LIMIT) }
+            }
+            return encode(Audio(audio.sampleRate, channels), cfg)
+        }
         // Low rates: resample 44.1/48 kHz to 32 kHz (or an MPEG-2 LSF rate) first (finer
         // frequency resolution, less overhead per second).
         val codedCh = if (audio.channels.size == 1 || cfg.channelMode == ChannelMode.Mono) 1 else 2

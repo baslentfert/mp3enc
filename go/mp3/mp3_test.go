@@ -474,6 +474,38 @@ func tone(fs uint32, secs float64) *Audio {
 	return &Audio{SampleRate: fs, Channels: [][]float32{ch(440), ch(1250)}}
 }
 
+// Non-finite and absurdly loud samples encode exactly like their sanitized values.
+func TestClampsNonFiniteSamples(t *testing.T) {
+	inf := float32(math.Inf(1))
+	nan := float32(math.NaN())
+	bad := []struct {
+		at        int
+		raw, want float32
+	}{{1000, inf, SampleLimit}, {5000, -inf, -SampleLimit}, {9000, nan, 0}, {13000, 1e30, SampleLimit}, {17000, -3e6, -SampleLimit}}
+	for _, rate := range []RateMode{VBR(2), CBR(64), CBR(320)} {
+		dirty, clean := tone(44100, 0.5), tone(44100, 0.5)
+		for _, b := range bad {
+			dirty.Channels[b.at%2][b.at] = b.raw
+			clean.Channels[b.at%2][b.at] = b.want
+		}
+		cfg := Config{Rate: rate, WriteTag: true}
+		got, err := Encode(dirty, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := Encode(clean, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got.Bytes, want.Bytes) {
+			t.Errorf("%v: clamped input encodes differently", rate)
+		}
+		if !math.IsInf(float64(dirty.Channels[0][1000]), 1) {
+			t.Errorf("input was modified")
+		}
+	}
+}
+
 func TestStreamMPEG1(t *testing.T) {
 	for _, fs := range []uint32{32000, 44100, 48000} {
 		for _, rate := range []RateMode{CBR(128), CBR(320), VBR(0), VBR(4)} {

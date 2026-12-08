@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <limits>
 #include <numbers>
 #include <span>
 #include <string>
@@ -457,6 +458,26 @@ TEST(forced_lsf_resampling) {
     CHECK(e.sample_rate == 32000 && std::get<0>(walk(e.bytes)) == 1);
     e = encode(a, with(Cbr{192}));
     CHECK(e.sample_rate == 44100 && std::get<0>(walk(e.bytes)) == 1);
+}
+
+// Non-finite and absurdly loud samples encode exactly like their sanitized values.
+TEST(clamps_non_finite_samples) {
+    constexpr float inf = std::numeric_limits<float>::infinity();
+    const std::vector<std::tuple<std::size_t, float, float>> bad = {{1000, inf, SAMPLE_LIMIT},
+                                                                     {5000, -inf, -SAMPLE_LIMIT},
+                                                                     {9000, std::numeric_limits<float>::quiet_NaN(), 0.0f},
+                                                                     {13000, 1e30f, SAMPLE_LIMIT},
+                                                                     {17000, -3e6f, -SAMPLE_LIMIT}};
+    for (const RateMode rate : {RateMode{Vbr{2}}, RateMode{Cbr{64}}, RateMode{Cbr{320}}}) {
+        Audio dirty = tone(44100, 0.5);
+        Audio clean = tone(44100, 0.5);
+        for (const auto& [at, raw, want] : bad) {
+            dirty.channels[at % 2][at] = raw;
+            clean.channels[at % 2][at] = want;
+        }
+        CHECK(encode(dirty, with(rate)).bytes == encode(clean, with(rate)).bytes);
+        CHECK(std::isinf(dirty.channels[0][1000]));
+    }
 }
 
 TEST(mpeg1_stream_walks) {

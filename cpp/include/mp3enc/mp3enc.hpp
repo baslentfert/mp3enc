@@ -58,6 +58,10 @@ struct Encoded {
     std::uint32_t sample_rate = 0;
 };
 
+/// Largest sample magnitude in int16 units (64× full scale, +36 dBFS). Louder or non-finite
+/// input (±inf in a float WAV) would overflow the quantizer, so encode() clamps to it; NaN becomes 0.
+inline constexpr float SAMPLE_LIMIT = 2'097'152.0f;
+
 /// Encode audio to a complete MP3 stream (Xing/Info + LAME tag frame first unless disabled).
 /// Throws Error.
 Encoded encode(const Audio& audio, const Config& cfg);

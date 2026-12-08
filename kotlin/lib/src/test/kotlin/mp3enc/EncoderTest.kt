@@ -39,6 +39,28 @@ class EncoderTest {
     private fun tag(e: Encoded, side: Int) = String(e.bytes, 4 + side, 4, Charsets.ISO_8859_1)
 
     @Test
+    fun clampsNonFiniteSamples() {
+        // Non-finite and absurdly loud samples encode exactly like their sanitized values.
+        val lim = Encoder.SAMPLE_LIMIT
+        val bad = listOf(
+            Triple(1000, Float.POSITIVE_INFINITY, lim), Triple(5000, Float.NEGATIVE_INFINITY, -lim),
+            Triple(9000, Float.NaN, 0.0f), Triple(13000, 1e30f, lim), Triple(17000, -3e6f, -lim),
+        )
+        for (rate in listOf(RateMode.Vbr(2), RateMode.Cbr(64), RateMode.Cbr(320))) {
+            val dirty = tone(44100, 0.5)
+            val clean = tone(44100, 0.5)
+            for ((at, raw, want) in bad) {
+                dirty.channels[at % 2][at] = raw
+                clean.channels[at % 2][at] = want
+            }
+            val got = Encoder.encode(dirty, Config(rate = rate))
+            val want = Encoder.encode(clean, Config(rate = rate))
+            assertTrue(got.bytes.contentEquals(want.bytes), "$rate")
+            assertTrue(dirty.channels[0][1000].isInfinite(), "input was modified")
+        }
+    }
+
+    @Test
     fun lsfStreams() {
         for ((fs, field) in listOf(22050 to 0, 24000 to 1, 16000 to 2)) {
             for (rate in listOf(RateMode.Cbr(32), RateMode.Cbr(160), RateMode.Cbr(8), RateMode.Vbr(4))) {

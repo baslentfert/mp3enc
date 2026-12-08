@@ -175,7 +175,14 @@ fn encode_at(audio: &Audio, cfg: &Config) -> Result<Encoded, String> {
         RateMode::Cbr(_) => crate::tuning::get().cbr_q,
         RateMode::Vbr(v) => VBR_Q_DB[v as usize] + crate::tuning::get().vbr_base + 15.5,
     };
-    let psy = Psy::new(&layouts, q_db);
+    // CBR: the ATH drops at high rates (spare bits go to quiet high bands). VBR keeps the
+    // base ATH: there the extra bits must be paid for with more noise everywhere, which
+    // measured worse (V2–V4 −0.3…−1.2 ODG at LAME's bitrates).
+    let ath = match cfg.rate {
+        RateMode::Cbr(kbps) => crate::tuning::get().ath_at(kbps as f64 / nch as f64),
+        RateMode::Vbr(_) => crate::tuning::get().ath,
+    };
+    let psy = Psy::new(&layouts, q_db, ath);
 
     // Tag frame (frame 0): CBR uses the stream bitrate, VBR 128 kbps; grow if too small.
     let tag_index = if cfg.write_tag {

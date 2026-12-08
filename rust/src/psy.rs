@@ -41,7 +41,7 @@ struct PartTables {
 }
 
 impl PartTables {
-    fn new(layout: &Layout) -> PartTables {
+    fn new(layout: &Layout, ath_off: f64) -> PartTables {
         let parts = layout.parts;
         let mut z = vec![0.0; parts];
         let mut ath = vec![0.0; parts];
@@ -49,7 +49,7 @@ impl PartTables {
             let center = (b.lo + b.hi) as f64 / 2.0 * layout.line_hz;
             z[b.part] = bark(center);
             let min_line = (b.lo..b.hi)
-                .map(|i| 10f64.powf((ath_db((i as f64 + 0.5) * layout.line_hz) + crate::tuning::get().ath) / 10.0))
+                .map(|i| 10f64.powf((ath_db((i as f64 + 0.5) * layout.line_hz) + ath_off) / 10.0))
                 .fold(f64::INFINITY, f64::min);
             ath[b.part] = (b.hi - b.lo) as f64 * min_line;
         }
@@ -101,10 +101,10 @@ pub struct BandStats {
 }
 
 impl Psy {
-    pub fn new(layouts: &Layouts, q_db: f64) -> Psy {
+    pub fn new(layouts: &Layouts, q_db: f64, ath_off: f64) -> Psy {
         Psy {
-            long: PartTables::new(&layouts.long),
-            short: PartTables::new(&layouts.short),
+            long: PartTables::new(&layouts.long, ath_off),
+            short: PartTables::new(&layouts.short, ath_off),
             q_gain: 10f64.powf(q_db / 10.0),
             long_bands: layouts.long.bands.iter().map(|b| (b.start, b.end)).collect(),
         }

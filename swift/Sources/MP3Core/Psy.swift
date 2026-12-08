@@ -37,7 +37,7 @@ struct BandLayout {
     }
 
     /// `lines`: per band, the frequency-domain line range (long: 0..576, short: 0..192).
-    private init(start: [Int], end: [Int], window: [Int], lines: [Range<Int>], lineCount: Int, sampleRate: Int) {
+    private init(start: [Int], end: [Int], window: [Int], lines: [Range<Int>], lineCount: Int, sampleRate: Int, athOffset: Double) {
         self.start = start
         self.end = end
         self.window = window
@@ -52,7 +52,7 @@ struct BandLayout {
             bark.append(Self.bark(center))
             var minAth = Double.infinity
             for i in r { minAth = min(minAth, Self.athDB((Double(i) + 0.5) * hzPerLine)) }
-            ath.append(Double(r.count) * pow(10, (minAth + Tuning.athOffsetDB) / 10))
+            ath.append(Double(r.count) * pow(10, (minAth + athOffset) / 10))
         }
         self.bark = bark
         self.ath = ath
@@ -67,13 +67,13 @@ struct BandLayout {
         spreadNorm = spread.map { 1 / $0.reduce(0) { $0 + $1.1 } }
     }
 
-    static func long(sfb: [Int], sampleRate: Int) -> BandLayout {
+    static func long(sfb: [Int], sampleRate: Int, athOffset: Double) -> BandLayout {
         let lines = (0..<22).map { sfb[$0]..<sfb[$0 + 1] }
         return BandLayout(start: lines.map(\.lowerBound), end: lines.map(\.upperBound),
-                          window: Array(repeating: 0, count: 22), lines: lines, lineCount: 576, sampleRate: sampleRate)
+                          window: Array(repeating: 0, count: 22), lines: lines, lineCount: 576, sampleRate: sampleRate, athOffset: athOffset)
     }
 
-    static func short(sfb: [Int], sampleRate: Int) -> BandLayout {
+    static func short(sfb: [Int], sampleRate: Int, athOffset: Double) -> BandLayout {
         var start = [Int](), end = [Int](), window = [Int](), lines = [Range<Int>]()
         for b in 0..<13 {
             let width = sfb[b + 1] - sfb[b]
@@ -84,7 +84,7 @@ struct BandLayout {
                 lines.append(sfb[b]..<sfb[b + 1])
             }
         }
-        return BandLayout(start: start, end: end, window: window, lines: lines, lineCount: 192, sampleRate: sampleRate)
+        return BandLayout(start: start, end: end, window: window, lines: lines, lineCount: 192, sampleRate: sampleRate, athOffset: athOffset)
     }
 }
 
@@ -97,9 +97,9 @@ struct PsyModel {
     /// Last short window's thresholds per channel (13 bands) when the previous granule was short.
     private var prevShortThr: [[Double]?]
 
-    init(sampleRate: Int, sfbLong: [Int], sfbShort: [Int], channels: Int) {
-        long = .long(sfb: sfbLong, sampleRate: sampleRate)
-        short = .short(sfb: sfbShort, sampleRate: sampleRate)
+    init(sampleRate: Int, sfbLong: [Int], sfbShort: [Int], channels: Int, athOffset: Double = Tuning.athOffsetDB) {
+        long = .long(sfb: sfbLong, sampleRate: sampleRate, athOffset: athOffset)
+        short = .short(sfb: sfbShort, sampleRate: sampleRate, athOffset: athOffset)
         prevThr = Array(repeating: nil, count: channels)
         prevShortThr = Array(repeating: nil, count: channels)
     }
@@ -191,6 +191,15 @@ struct PsyModel {
 /// (CBR 96 + 128 kbps); identical to rust/src/tuning.rs defaults.
 public enum Tuning {
     static let athOffsetDB = -106.0
+    /// CBR only: the ATH offset falls linearly from athOffsetDB at athLowKbps per channel to
+    /// athHighDB at athHighKbps per channel (spare bits go to quiet high bands).
+    static let athHighDB = -160.0
+    static let athLowKbps = 48.0
+    static let athHighKbps = 64.0
+    static func athOffset(kbpsPerChannel k: Double) -> Double {
+        let t = min(1, max(0, (k - athLowKbps) / (athHighKbps - athLowKbps)))
+        return athOffsetDB + t * (athHighDB - athOffsetDB)
+    }
     /// Tone-masking offset max(tmn, tmnBark + z), noise-masking offset.
     static let toneMaskOffsetDB = 30.8
     static let toneMaskBarkDB = 12.5

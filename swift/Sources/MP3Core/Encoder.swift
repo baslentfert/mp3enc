@@ -143,7 +143,10 @@ public final class MP3Encoder {
 
         var analyzers = [PolyphaseAnalyzer](repeating: PolyphaseAnalyzer(), count: nch)
         var mdct = MDCT(sampleRate: sampleRate, sfbShort: sfbShort, cutoff: cutoff)
-        var psy = PsyModel(sampleRate: sampleRate, sfbLong: sfbLong, sfbShort: sfbShort, channels: nch)
+        // CBR: lower ATH at high rates; VBR keeps the base ATH (DESIGN.md §5).
+        var athOffset = Tuning.athOffsetDB
+        if case .cbr(let kbps) = config.rate { athOffset = Tuning.athOffset(kbpsPerChannel: Double(kbps) / Double(nch)) }
+        var psy = PsyModel(sampleRate: sampleRate, sfbLong: sfbLong, sfbShort: sfbShort, channels: nch, athOffset: athOffset)
         let quant = Quantizer(long: psy.long, short: psy.short, sfbLong: sfbLong)
         var writer = FrameWriter(sampleRate: sampleRate, channels: nch, mode: config.mode)
         let srIndex = [44100, 48000, 32000].firstIndex(of: sampleRate)!

@@ -159,7 +159,11 @@ long pre-echo limit for the next granule.
 
 Absolute threshold (f in kHz, f ≥ 0.02):
 `ath_dB(f) = 3.64 f^−0.8 − 6.5·e^(−0.6(f−3.3)²) + 0.001 f⁴`;
-per-line energy `athLine(f) = 10^((ath_dB(f) + ATH_OFFSET_DB)/10)`, ATH_OFFSET_DB = −110 *(tuned)*
+per-line energy `athLine(f) = 10^((ath_dB(f) + ATH_OFFSET_DB)/10)`, ATH_OFFSET_DB *(tuned)*: VBR −106; CBR depends on kbps per coded channel k:
+−106 for k ≤ 48, −160 for k ≥ 64, linear in between. At high CBR rates the ATH zeroed quiet
+high bands that PEAQ (and the ear, near the bandwidth edge) misses; −160 gained 0.2–0.3 ODG at
+160–256 kbps (192: −0.33 → −0.12). VBR measured much worse with it (the bits must then be paid
+for by raising Q_DB everywhere: V2 −0.20 → −0.46 at equal bitrate), so VBR keeps −106
 (spectrum in full-scale = 1.0 units; −100.3 would map 96 dB SPL to a full-scale sine, −110 is ~10 dB safer).
 `ath_b = W_b · min over band lines of athLine`.
 

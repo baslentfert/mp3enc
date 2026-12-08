@@ -19,6 +19,9 @@ OUT = os.path.join(ROOT, "out", "tune")
 PARAMS = {
     # name: (current default in rust/src/tuning.rs, step, min, max)
     "ath":          (-106.0, 4.0, -130.0, -90.0),
+    "ath_hi":       (-160.0, 12.0, -200.0, -90.0),
+    "ath_k0":       (48.0, 8.0, 16.0, 120.0),
+    "ath_k1":       (64.0, 8.0, 24.0, 160.0),
     "tmn":          (30.8, 3.0, 12.0, 40.0),
     "tmn_bark":     (12.5, 2.0, 5.0, 30.0),
     "nmt":          (13.125, 1.5, 0.0, 20.0),

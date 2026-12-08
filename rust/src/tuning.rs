@@ -7,6 +7,11 @@ use std::sync::OnceLock;
 pub struct Tuning {
     /// ATH offset in dB (full-scale = 1.0 spectrum).
     pub ath: f64,
+    /// ATH offset at high rates: `ath` up to ath_k0 kbps per channel, `ath_hi` from ath_k1,
+    /// linear in between. CBR only.
+    pub ath_hi: f64,
+    pub ath_k0: f64,
+    pub ath_k1: f64,
     /// Tonal masking offset: max(tmn, tmn_bark + z) dB.
     pub tmn: f64,
     pub tmn_bark: f64,
@@ -48,6 +53,9 @@ impl Default for Tuning {
         Tuning {
             // Tuned on PEAQ ODG over EBU SQAM (tools/tune.py, CBR 96 + 128 kbps).
             ath: -106.0,
+            ath_hi: -160.0,
+            ath_k0: 48.0,
+            ath_k1: 64.0,
             tmn: 30.8,
             tmn_bark: 12.5,
             nmt: 13.125,
@@ -72,6 +80,12 @@ impl Default for Tuning {
 }
 
 impl Tuning {
+    /// ATH offset in dB for a stream of `kbps_per_ch` kbps per coded channel.
+    pub fn ath_at(&self, kbps_per_ch: f64) -> f64 {
+        let t = ((kbps_per_ch - self.ath_k0) / (self.ath_k1 - self.ath_k0).max(1e-9)).clamp(0.0, 1.0);
+        self.ath + t * (self.ath_hi - self.ath)
+    }
+
     fn from_env() -> Tuning {
         let mut t = Tuning::default();
         let Ok(spec) = std::env::var("MP3_TUNE") else { return t };
@@ -80,6 +94,9 @@ impl Tuning {
             let x: f64 = v.trim().parse().unwrap_or_else(|_| panic!("MP3_TUNE: bad value {item}"));
             match k.trim() {
                 "ath" => t.ath = x,
+                "ath_hi" => t.ath_hi = x,
+                "ath_k0" => t.ath_k0 = x,
+                "ath_k1" => t.ath_k1 = x,
                 "tmn" => t.tmn = x,
                 "tmn_bark" => t.tmn_bark = x,
                 "nmt" => t.nmt = x,

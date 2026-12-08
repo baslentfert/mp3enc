@@ -72,9 +72,16 @@ public final class MP3Encoder {
     public private(set) var stats = EncodeStats()
     let debug = ProcessInfo.processInfo.environment["MP3DEBUG"] != nil
 
+    /// Largest sample magnitude in int16 units (64× full scale, +36 dBFS); NaN becomes 0.
+    static let sampleLimit: Float = 2_097_152
+
     public init(audio: PCMAudio, config: EncoderConfig) throws {
         var cfg = config
         var channels = audio.channels
+        // Non-finite or absurdly loud input (±inf in a float WAV) would overflow the quantizer.
+        if channels.contains(where: { $0.contains { !(abs($0) <= Self.sampleLimit) } }) {
+            channels = channels.map { $0.map { $0.isNaN ? 0 : min(max($0, -Self.sampleLimit), Self.sampleLimit) } }
+        }
         if channels.count == 1 {
             cfg.mode = .mono
         } else if cfg.mode == .mono {

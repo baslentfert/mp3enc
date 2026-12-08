@@ -181,7 +181,19 @@ impl CbrFrames {
     }
 }
 
+/// Largest sample magnitude in int16 units (64× full scale, +36 dBFS). Louder or non-finite
+/// input (±inf in a float WAV) would overflow the quantizer; NaN becomes 0.
+pub const SAMPLE_LIMIT: f32 = 2_097_152.0;
+
 pub fn encode(audio: &Audio, cfg: &Config) -> Result<Encoded, String> {
+    if audio.channels.iter().flatten().any(|s| !(s.abs() <= SAMPLE_LIMIT)) {
+        let channels = audio
+            .channels
+            .iter()
+            .map(|c| c.iter().map(|&s| if s.is_nan() { 0.0 } else { s.clamp(-SAMPLE_LIMIT, SAMPLE_LIMIT) }).collect())
+            .collect();
+        return encode(&Audio { sample_rate: audio.sample_rate, channels }, cfg);
+    }
     // Low rates: resample 44.1/48 kHz to 32 kHz (or an MPEG-2 LSF rate) first (finer
     // frequency resolution, less overhead per second).
     let coded_ch = if audio.channels.len() == 1 || cfg.channel_mode == ChannelMode::Mono { 1 } else { 2 };

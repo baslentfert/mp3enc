@@ -213,6 +213,8 @@ public enum Tuning {
     static let tiltDBPerBark = 0.95
     /// Outer-loop iterations after a budget fit (DESIGN.md §7).
     static let outerIterations = 8
+    /// CBR encodes at 32 kHz when the lowpass is at or below this (Hz).
+    static let resampleLowpass = 15500.0
     static let vbrBaseDB = -15.5
     static let vbrStepDB = 3.3
     static func vbrQualityDB(_ v: Int) -> Double { vbrBaseDB + vbrStepDB * Double(v) }

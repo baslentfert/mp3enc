@@ -53,7 +53,7 @@ public final class MP3Encoder {
     let debug = ProcessInfo.processInfo.environment["MP3DEBUG"] != nil
 
     public init(audio: PCMAudio, config: EncoderConfig) throws {
-        guard let srIndex = [44100, 48000, 32000].firstIndex(of: audio.sampleRate) else {
+        guard [44100, 48000, 32000].contains(audio.sampleRate) else {
             throw EncoderError.sampleRate(audio.sampleRate)
         }
         if case .cbr(let kbps) = config.rate, !Self.bitrates.dropFirst().contains(kbps) {
@@ -66,18 +66,11 @@ public final class MP3Encoder {
         } else if cfg.mode == .mono {
             channels = [zip(channels[0], channels[1]).map { ($0 + $1) / 2 }]
         }
-        self.config = cfg
-        pcm = channels
-        nch = channels.count
-        sampleRate = audio.sampleRate
-        sfbLong = Tables.sfbLong[srIndex]
-        sfbShort = Tables.sfbShort[srIndex]
-        prepend = max(0, Self.decoderDelay - Self.pipelineLag)
 
         var lp: Double
         switch cfg.rate {
         case .cbr(let kbps):
-            let perCh = kbps / nch
+            let perCh = kbps / channels.count
             let table: [(Int, Double)] = [(48, 15000), (56, 15600), (64, 17000), (80, 17500), (96, 18600), (112, 19400), (128, 19700)]
             lp = table.first(where: { perCh <= $0.0 })?.1 ?? 20500
             qualityFactor = pow(10, Tuning.cbrQualityDB / 10)
@@ -87,6 +80,22 @@ public final class MP3Encoder {
         }
         lp *= Tuning.lowpassScale
         if let l = cfg.lowpass { lp = l }
+
+        // Low CBR rates: encode at 32 kHz (finer resolution, less overhead), like LAME.
+        var rate = audio.sampleRate
+        if case .cbr = cfg.rate, rate > 32000, lp <= Tuning.resampleLowpass {
+            channels = channels.map { Resampler.resample($0, from: rate, to: 32000, cutoff: min(lp, 15500)) }
+            rate = 32000
+        }
+        let srIndex = [44100, 48000, 32000].firstIndex(of: rate)!
+
+        self.config = cfg
+        pcm = channels
+        nch = channels.count
+        sampleRate = rate
+        sfbLong = Tables.sfbLong[srIndex]
+        sfbShort = Tables.sfbShort[srIndex]
+        prepend = max(0, Self.decoderDelay - Self.pipelineLag)
         cutoff = min(lp, 0.98 * Double(sampleRate) / 2)
     }
 

@@ -66,7 +66,9 @@ voor het afstemmen zijn gebruikt. Swift en Rust geven (vrijwel) identieke uitvoe
 | modus | deze encoder | LAME |
 |---|---|---|
 | CBR 128 kbps | −1.09 | −0.98 |
-| CBR 96 kbps | −2.00 | −1.68 |
+| CBR 96 kbps | −1.67 | −1.68 |
+| CBR 80 kbps | −2.19 | −2.30 |
+| CBR 64 kbps | −2.61 | −2.59 |
 | VBR V0 | −0.09 @ 224 kbps | +0.01 @ 224 kbps |
 | VBR V2 | −0.20 @ 168 kbps | −0.12 @ 162 kbps |
 | VBR V5 | −1.60 @ 101 kbps | −1.31 @ 97 kbps |

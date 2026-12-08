@@ -17,6 +17,12 @@ decoder errors, alignment (must be lag 0 thanks to the LAME tag), length, SNR.
 
 ## 0. Scope
 
+- **Low CBR rates are encoded at 32 kHz** (like LAME): when the CBR lowpass (after lp_scale) is
+  ≤ 15.5 kHz — stereo ≤ 96 kbps, mono ≤ 48 kbps — 44.1/48 kHz input is first resampled to 32 kHz
+  (polyphase windowed sinc, Kaiser β 8, 64 taps, cutoff min(lowpass, 15.5 kHz), centred kernel so
+  no delay is added). Holdout PEAQ: 64 kbps −2.80 → −2.61, 80 kbps −2.46 → −2.19, 96 kbps
+  −2.00 → −1.67 (LAME −2.59 / −2.30 / −1.68). It also scores higher at 112/128 kbps (−1.18 / −0.80)
+  but limits the bandwidth to ~15.7 kHz, so it is not used there by default.
 - Input: WAV (PCM 8/16/24/32-bit int, 32/64-bit float, WAVE_FORMAT_EXTENSIBLE),
   1–2 channels (more → error). Whole file is loaded into memory as Float/f32
   scaled to **±32768** (i.e. int16 units). **The polyphase filterbank input is divided by
@@ -338,5 +344,9 @@ Measure TOTAL_LAG once (encode a click, decode with `--no-tag` via ffmpeg, find 
   on branch `experiment/fft-psy`.
 - Tunable rounding / dead zone (ix = floor(v + adj), v < zero_cut → 0) was tuned on SQAM
   together with cbr_q, tilt, nmt and tmn: no move improved anything; ISO's 0.4054 stays.
+- From the LAME 3.100 study (third_party/lame, not in git): LAME's 3×/1.5× steeper spreading
+  (retuned: holdout J −2.95 vs −2.82), ms_bias 1.0 (worse), multi-band / quadratic outer loop
+  (worse or noise), ATH without ×width (mixed: better at 128, worse at 96) did not transfer.
+  The 32 kHz encoding at low CBR rates did (see §0).
 - Real-audio clips for tuning: `testdata/real_horn.wav`, `testdata/real_speech.wav`;
   `tools/preecho.py out.mp3` measures pre-echo on castanets_mono (LAME V2: −60 dB).

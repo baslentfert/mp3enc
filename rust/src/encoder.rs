@@ -101,6 +101,28 @@ impl CbrFrames {
 }
 
 pub fn encode(audio: &Audio, cfg: &Config) -> Result<Encoded, String> {
+    // Low CBR rates: resample 44.1/48 kHz to 32 kHz first (finer resolution, less overhead).
+    if let RateMode::Cbr(_) = cfg.rate {
+        let tn = crate::tuning::get();
+        let coded_ch = if audio.channels.len() == 1 || cfg.channel_mode == ChannelMode::Mono { 1 } else { 2 };
+        let lp = cfg.lowpass.unwrap_or_else(|| default_lowpass(cfg.rate, coded_ch) * tn.lp_scale);
+        if audio.sample_rate > 32000 && lp <= tn.resample_lp && sample_rate_index(audio.sample_rate).is_some() {
+            let cutoff = lp.min(15500.0);
+            let channels = audio
+                .channels
+                .iter()
+                .map(|c| {
+                    let x: Vec<f64> = c.iter().map(|&s| s as f64).collect();
+                    crate::resample::resample(&x, audio.sample_rate, 32000, cutoff).into_iter().map(|s| s as f32).collect()
+                })
+                .collect();
+            return encode_at(&Audio { sample_rate: 32000, channels }, cfg);
+        }
+    }
+    encode_at(audio, cfg)
+}
+
+fn encode_at(audio: &Audio, cfg: &Config) -> Result<Encoded, String> {
     let fs = audio.sample_rate;
     let sr = sample_rate_index(fs)
         .ok_or_else(|| format!("sample rate {fs} Hz not supported (MPEG-1: 32000, 44100, 48000)"))?;

@@ -59,9 +59,9 @@ pub struct Encoded {
 /// VBR ATH offset relative to `ath` per level: lower at V0–V2, where it gained 0.04–0.08 ODG at
 /// equal bitrate (VBR_Q_DB raised to compensate); V3+ measured worse with it.
 pub const VBR_ATH_DELTA: [f64; 10] = [-20.0, -12.0, -12.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
-pub const VBR_Q_DB: [f64; 10] = [-9.65, -8.32, -5.37, -5.6, -2.3, -0.5, 2.0, 3.4, 5.2, 9.8];
+pub const VBR_Q_DB: [f64; 10] = [-11.76, -10.27, -7.32, -8.33, -5.66, -3.23, 2.0, 3.4, 5.2, 9.8];
 /// Q_DB when the level is coded as MPEG-2 LSF (DESIGN §12); V7..V9 calibrated to LAME's bitrates.
-pub const VBR_Q_DB_LSF: [f64; 10] = [-15.5, -12.2, -8.9, -5.6, -2.3, -0.5, -2.18, -0.94, 0.63, 0.54];
+pub const VBR_Q_DB_LSF: [f64; 10] = [-15.5, -12.2, -8.9, -5.6, -2.3, -0.5, -3.35, -2.27, -0.54, -0.79];
 
 fn default_lowpass(rate: RateMode, nch: usize) -> f64 {
     match rate {

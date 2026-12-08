@@ -258,28 +258,37 @@ struct Quantizer {
         let maxQ = sfQ.filter { $0 < 45 }.max() ?? sfQ.max() ?? 45
         var tail = Int.max
         for b in 0..<n where !hasSF(b) { tail = min(tail, q[b] + 210 + Tuning.tailSlack) }
+        // Every scalefac_scale / preflag combination meets the mask (rounding only makes steps
+        // finer); take the cheapest. Preflag widens the range of bands 11–20 by pretab, which
+        // often keeps the finer scalefac_scale = 0 usable.
+        let preflags = isShort || lsf ? [0] : [0, 1]
+        var best: (bits: Int, gg: Int, sf: [Int], scs: Int, pre: Int)?
         for scs in 0...1 {
-            let mult = scs == 0 ? 2 : 4
-            var limit = Int.max
-            for b in 0..<n where hasSF(b) { limit = min(limit, q[b] + 210 + mult * Self.sfMax(b, short: isShort)) }
-            gc.globalGain = min(max(min(maxQ + 210, limit, tail), 0), 255)
-            gc.scalefacScale = scs
-            if limit >= maxQ + 210 { break }  // no band hit its scalefactor limit with scale 0
+            for pre in preflags {
+                let mult = scs == 0 ? 2 : 4
+                func pt(_ b: Int) -> Int { pre == 1 ? Self.pretab[b] : 0 }
+                var limit = Int.max
+                for b in 0..<n where hasSF(b) { limit = min(limit, q[b] + 210 + mult * (Self.sfMax(b, short: isShort) + pt(b))) }
+                gc.globalGain = min(max(min(maxQ + 210, limit, tail), 0), 255)
+                gc.scalefacScale = scs
+                gc.preflag = pre
+                for i in 0..<39 { gc.sf[i] = 0 }
+                for b in 0..<n where hasSF(b) {
+                    let need = gc.globalGain - 210 - q[b]
+                    let steps = need <= 0 ? 0 : (need + mult - 1) / mult
+                    gc.sf[b] = min(max(steps - pt(b), 0), Self.sfMax(b, short: isShort))
+                }
+                var bits = evaluate(&gc)
+                while bits == nil && gc.globalGain < 255 { gc.globalGain += 1; bits = evaluate(&gc) }
+                let cost = bits ?? Int.max
+                if best == nil || cost < best!.bits { best = (cost, gc.globalGain, gc.sf, scs, pre) }
+            }
         }
-        gc.preflag = 0
-        let mult = gc.scalefacScale == 0 ? 2 : 4
-        for i in 0..<39 { gc.sf[i] = 0 }
-        for b in 0..<n where hasSF(b) {
-            let need = gc.globalGain - 210 - q[b]
-            gc.sf[b] = min(max((need + mult - 1) / mult, 0), Self.sfMax(b, short: isShort))
-            if need <= 0 { gc.sf[b] = 0 }
-        }
-        // MPEG-1 only; LSF chooses preflag when encoding the scalefactors (applyLSFPreflag).
-        if !isShort && !lsf && (11..<21).allSatisfy({ gc.sf[$0] >= Self.pretab[$0] }) {
-            for b in 11..<21 { gc.sf[b] -= Self.pretab[b] }
-            gc.preflag = 1
-        }
-        while evaluate(&gc) == nil && gc.globalGain < 255 { gc.globalGain += 1 }
+        gc.globalGain = best!.gg
+        gc.sf = best!.sf
+        gc.scalefacScale = best!.scs
+        gc.preflag = best!.pre
+        _ = evaluate(&gc)
     }
 
     /// Over-noise of the current quantization: Σ over bands of max(0, 10·log10(noise / xmin)) dB,

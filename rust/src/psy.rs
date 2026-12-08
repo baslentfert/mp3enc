@@ -194,9 +194,12 @@ impl Psy {
             }
             state.prev = PrevThr::Short(before);
         } else {
+            let tn = crate::tuning::get();
             if let PrevThr::Long(prev) = &state.prev {
-                for (t, p) in thr.iter_mut().zip(prev.iter()) {
-                    *t = t.min(crate::tuning::get().long_echo * p);
+                for (b, (t, p)) in thr.iter_mut().zip(prev.iter()).enumerate() {
+                    // Floor the previous threshold (digital silence would otherwise pin it at 0).
+                    let p = if tn.echo_ath > 0.0 { p.max(tabs.ath[layout.bands[b].part]) } else { *p };
+                    *t = t.min(tn.long_echo * p);
                 }
             }
             let mut keep = [0.0; 22];

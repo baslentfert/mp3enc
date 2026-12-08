@@ -346,38 +346,45 @@ impl<'a> Quantizer<'a> {
             maxq = any_sf_band;
         }
 
-        let mut p = Params { gg: 0, sf: [0; 39], scalefac_scale: false, preflag: false };
+        // Every scalefac_scale / preflag combination meets the mask (rounding only makes steps
+        // finer); take the cheapest. Preflag widens the range of bands 11–20 by pretab, which
+        // often keeps the finer scalefac_scale = 0 usable.
+        let preflags: &[bool] = if self.layout.short || self.layout.lsf { &[false] } else { &[false, true] };
+        let mut best: Option<(u32, Params)> = None;
         for scale in [false, true] {
-            let m = if scale { 4 } else { 2 };
-            let lim = bands
-                .iter()
-                .zip(qb.iter())
-                .filter(|(b, _)| b.sf.is_some())
-                .map(|(b, &q)| q + 210 + m * b.sfmax)
-                .min()
-                .unwrap_or(i32::MAX);
-            let gg = (maxq + 210).min(lim).min(tail).clamp(0, 255);
-            p = Params { gg, sf: [0; 39], scalefac_scale: scale, preflag: false };
-            for (b, &q) in bands.iter().zip(qb.iter()) {
-                if let Some(s) = b.sf {
-                    p.sf[s] = ceil_div(gg - 210 - q, m).clamp(0, b.sfmax);
+            for &pre in preflags {
+                let mut p = self.candidate(&qb, maxq, tail, scale, pre);
+                while !self.quantize(&p) && p.gg < 255 {
+                    p.gg += 1;
+                }
+                let bits = self.bits(&p).unwrap_or(u32::MAX);
+                if best.as_ref().is_none_or(|(b, _)| bits < *b) {
+                    best = Some((bits, p));
                 }
             }
-            if lim >= maxq + 210 {
-                break; // no band needed clamping
-            }
         }
+        best.unwrap().1
+    }
 
-        // MPEG-1 only; LSF chooses preflag when encoding the scalefactors (finish()).
-        if !self.layout.short && !self.layout.lsf && bands[11..21].iter().all(|b| p.sf[b.part] >= b.pretab) {
-            for b in &bands[11..21] {
-                p.sf[b.part] -= b.pretab;
+    /// Ideal parameters for one scalefac_scale / preflag choice: gain pinned by the coarsest
+    /// band (or lowered until every band's step fits the scalefactor range).
+    fn candidate(&self, qb: &[i32], maxq: i32, tail: i32, scale: bool, pre: bool) -> Params {
+        let bands = &self.layout.bands;
+        let m = if scale { 4 } else { 2 };
+        let pt = |b: &crate::bands::Band| if pre { b.pretab } else { 0 };
+        let lim = bands
+            .iter()
+            .zip(qb.iter())
+            .filter(|(b, _)| b.sf.is_some())
+            .map(|(b, &q)| q + 210 + m * (b.sfmax + pt(b)))
+            .min()
+            .unwrap_or(i32::MAX);
+        let gg = (maxq + 210).min(lim).min(tail).clamp(0, 255);
+        let mut p = Params { gg, sf: [0; 39], scalefac_scale: scale, preflag: pre };
+        for (b, &q) in bands.iter().zip(qb.iter()) {
+            if let Some(s) = b.sf {
+                p.sf[s] = (ceil_div(gg - 210 - q, m) - pt(b)).clamp(0, b.sfmax);
             }
-            p.preflag = true;
-        }
-
-        while !self.quantize(&p) && p.gg < 255 {
-            p.gg += 1;
         }
         p
     }

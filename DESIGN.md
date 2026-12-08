@@ -150,7 +150,11 @@ Spreading (Schroeder, dz = maskee − masker in bark):
 (ISO model-2 style renormalization; without it thresholds are several dB too high).
 
 Pre-echo control, long blocks (previous granule of this channel also long-type):
-`thr_b = min(thr_b, 2·prevThr_b)`; store thr (pre-ATH) for the next granule.
+`thr_b = min(thr_b, LONG_ECHO·max(prevThr_b, ath_b))`; store thr (pre-ATH) for the next granule.
+*The ATH floor on prevThr matters:* without it, digital silence (prevThr = 0) pins thr at 0 for
+every following long granule until a short block resets it, so the encoder codes to the ATH
+(≈ 50 dB SNR). That bug cost up to 2× the bits on SQAM items that start with silence; fixing it
+gained CBR 96 +0.22 ODG and let every VBR level be recalibrated to ~2 dB less noise.
 Short blocks, per short band sb, windows in order:
 `thr_{sb,w} = max(min(thr_{sb,w}, 2·before), en_{sb,w}·10^(−SHORT_MAX_SNR/10))`, SHORT_MAX_SNR = 30 dB;
 `before` = the (limited) threshold of the previous window; for w = 0 the previous granule's last
@@ -174,8 +178,8 @@ V0 +0.08, V1 +0.05, V2 +0.04 ODG on both train and holdout, while V3/V4 got much
 `ath_b = W_b · min over band lines of athLine`.
 
 Allowed noise: `xmin_b = max(thr_b, ath_b) · 10^(Q_DB/10)`.
-Q_DB: VBR per-level table V0…V9 = −9.65, −8.32, −5.37, −5.6, −2.3, −0.5, 2.0, 3.4, 5.2, 9.8
-*(calibrated so each level ≈ the LAME level's bitrate on the holdout set; V5 runs at 32 kHz)*; CBR 0.
+Q_DB: VBR per-level table V0…V9 = −11.76, −10.27, −7.32, −8.33, −5.66, −3.23, 2.0, 3.4, 5.2, 9.8
+*(calibrated so each level ≈ the LAME level's bitrate on train + holdout; V5 runs at 32 kHz)*; CBR 0.
 Levels coded as MPEG-2 LSF use their own table (§12).
 
 ## 6. Stereo (per frame, stereo input, `-m j`)
@@ -202,13 +206,14 @@ Relation to the bitstream (MPEG-1):
 1. For each band (long: 22; short: 3×13) find the largest q ∈ [−210, 45] with
    `noise(q) = Σ (|x| − ix^(4/3)A)² ≤ xmin_b` and no ix > 8191 (binary search; a band
    whose energy ≤ xmin gets q = 45). Call it `q_b`.
-2. For m in [2, 4] (scalefac_scale 0, then 1):
-   `gg = min(max_{b: q_b < 45} q_b + 210  (bands with energy ≤ xmin are left out; 45 if none),  min_{b has sf}(q_b + 210 + m·sfmax_b),  q_tail + 210 + TAIL_SLACK)`,
+2. For each combination of scalefac_scale (m = 2, 4) and preflag (0, 1; long MPEG-1 blocks only,
+   pt_b = preflag·pretab_b):
+   `gg = min(max_{b: q_b < 45} q_b + 210  (bands with energy ≤ xmin are left out; 45 if none),  min_{b has sf}(q_b + 210 + m·(sfmax_b + pt_b)),  q_tail + 210 + TAIL_SLACK)`,
    clamp to [0, 255]; TAIL_SLACK = 8 *(tune)* (band 21 / short band 12 are allowed to be noisier).
-   `sf_b = clamp(ceil((gg − 210 − q_b)/m), 0, sfmax_b)`.
-   Compute gg for m = 2 and m = 4 and use the m with the larger gg (m = 2 on a tie).
-3. Long blocks: if every sfb 11..20 has `sf_b ≥ pretab_b`, subtract pretab and set preflag = 1.
-4. Quantize all lines with the final (gg, sf); if any ix > 8191, gg += 1 until valid.
+   `sf_b = clamp(ceil((gg − 210 − q_b)/m) − pt_b, 0, sfmax_b)` (ceil term floored at 0 first).
+3. Quantize (gg += 1 while any ix > 8191) and count bits; keep the cheapest combination
+   (first in order scale 0/pre 0, 0/1, 1/0, 1/1 on a tie). All meet the mask; preflag extends the
+   range of bands 11..20 so the finer scalefac_scale = 0 stays usable more often.
 Result: `ideal = (gg, sf, scalefac_scale, preflag)` and its bit count `b_i`.
 
 **Fitting a budget** (sf fixed, only gg moves; noise rises uniformly across bands):
@@ -430,7 +435,7 @@ use exactly what decoders derive (FFmpeg/mpg123: 36 short, 54 long-type LSF).
 LSF bitrate index whose slot fits. VBR tag frame starts at bitrate index 9 (80 kbps in LSF) and
 grows until `4 + sideInfo + 156` bytes fit (as §9; offset 4 + 9 / 4 + 17).
 VBR Q_DB for levels coded as LSF (`VBR_Q_DB_LSF`, V0…V9):
-`−15.5, −12.2, −8.9, −5.6, −2.3, −0.5, −2.18, −0.94, 0.63, 0.54` — V6–V9 calibrated so the holdout
+`−15.5, −12.2, −8.9, −5.6, −2.3, −0.5, −3.35, −2.27, −0.54, −0.79` — V6–V9 calibrated so the holdout
 bitrate matches LAME (81 / 74 / 66 / 50 kbps); V0–V5 only apply when forced (`--resample` or LSF
 input) and are copies of the MPEG-1 values (uncalibrated).
 

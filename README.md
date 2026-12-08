@@ -68,31 +68,31 @@ voor het afstemmen zijn gebruikt. Swift en Rust geven (vrijwel) identieke uitvoe
 | modus | deze encoder | LAME |
 |---|---|---|
 | CBR 32 | −2.53 | −3.51 |
-| CBR 40 | −2.49 | −2.66 |
-| CBR 48 | −2.32 | −3.58 |
-| CBR 56 | −2.30 | −3.66 |
-| CBR 64 | −2.16 | −2.59 |
-| CBR 80 | −1.93 | −2.30 |
-| CBR 96 | −1.67 | −1.68 |
-| CBR 112 | −1.18 | −1.51 |
-| CBR 128 | −0.68 | −0.98 |
-| CBR 160 | −0.38 | −0.37 |
-| CBR 192 | −0.12 | −0.03 |
-| CBR 224 | −0.01 | +0.05 |
+| CBR 40 | −2.48 | −2.66 |
+| CBR 48 | −2.30 | −3.58 |
+| CBR 56 | −2.27 | −3.66 |
+| CBR 64 | −2.12 | −2.59 |
+| CBR 80 | −1.83 | −2.30 |
+| CBR 96 | −1.42 | −1.68 |
+| CBR 112 | −1.02 | −1.51 |
+| CBR 128 | −0.66 | −0.98 |
+| CBR 160 | −0.34 | −0.37 |
+| CBR 192 | −0.10 | −0.03 |
+| CBR 224 | +0.00 | +0.05 |
 | CBR 256 | +0.04 | −0.03 |
 | CBR 320 | +0.04 | −0.01 |
-| V0 | −0.01 @ 224 | +0.01 @ 224 |
-| V1 | −0.05 @ 195 | −0.01 |
-| V2 | −0.17 @ 168 | −0.12 |
-| V3 | −0.41 @ 144 | −0.27 |
-| V4 | −0.84 @ 121 | −0.63 |
-| V5 | −1.22 @ 96 | −1.31 @ 97 |
-| V6 | −1.40 @ 81 | −1.86 |
-| V7 | −1.58 @ 74 | −1.90 |
-| V8 | −1.84 @ 66 | −1.86 |
-| V9 | −2.07 @ 50 | −2.26 |
+| V0 | +0.04 @ 229 | +0.01 @ 224 |
+| V1 | +0.02 @ 195 | −0.01 @ 191 |
+| V2 | −0.05 @ 164 | −0.12 @ 162 |
+| V3 | −0.22 @ 146 | −0.27 @ 143 |
+| V4 | −0.46 @ 124 | −0.63 @ 122 |
+| V5 | −0.81 @ 98 | −1.31 @ 97 |
+| V6 | −1.28 @ 82 | −1.86 @ 81 |
+| V7 | −1.43 @ 76 | −1.90 @ 74 |
+| V8 | −1.70 @ 67 | −1.86 @ 66 |
+| V9 | −2.04 @ 51 | −2.26 @ 50 |
 
-CBR 96–128 kbps en V5 coderen op 32 kHz; CBR ≤ 80 kbps en V6–V9 als MPEG-2 LSF op 16–24 kHz. Bij 192/224 kbps ligt LAME nog ±0.06–0.09 voor.
+CBR 96–128 kbps en V5 coderen op 32 kHz; CBR ≤ 80 kbps en V6–V9 als MPEG-2 LSF op 16–24 kHz. Bij 192/224 kbps ligt LAME nog ±0.05 voor; alle andere standen scoren gelijk of beter.
 
 Afstemmen: `tools/tune.py` (coördinaatzoektocht op PEAQ, met aparte testset), `tools/peaq_score.py`, `tools/sweep.py` (alle standen vs LAME).
 

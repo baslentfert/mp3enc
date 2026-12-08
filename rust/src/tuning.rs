@@ -27,6 +27,8 @@ pub struct Tuning {
     pub short_echo: f64,
     /// Short blocks never demand more than this SNR (dB) per band.
     pub short_snr: f64,
+    /// Floor the previous granule's threshold at the ATH for pre-echo limiting (0 = off).
+    pub echo_ath: f64,
     /// Extra step allowance for the band without scalefactor.
     pub tail_slack: i32,
     pub attack_ratio: f64,
@@ -71,6 +73,7 @@ impl Default for Tuning {
             long_echo: 2.25,
             short_echo: 3.9,
             short_snr: 27.6,
+            echo_ath: 1.0,
             tail_slack: 8,
             attack_ratio: 2.0,
             ms_bias: 1.25,
@@ -115,6 +118,7 @@ impl Tuning {
                 "long_echo" => t.long_echo = x,
                 "short_echo" => t.short_echo = x,
                 "short_snr" => t.short_snr = x,
+                "echo_ath" => t.echo_ath = x,
                 "tail_slack" => t.tail_slack = x.round() as i32,
                 "attack_ratio" => t.attack_ratio = x,
                 "ms_bias" => t.ms_bias = x,

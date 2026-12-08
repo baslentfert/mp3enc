@@ -7,3 +7,4 @@ testdata/
 __pycache__/
 .DS_Store
 third_party/
+web/dist/

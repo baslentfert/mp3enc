@@ -7,6 +7,8 @@ description = "MPEG-1 Layer III encoder (std only)"
 [lib]
 name = "mp3enc"
 path = "src/lib.rs"
+# rlib for the CLI, cdylib for WebAssembly (see src/ffi.rs and web/).
+crate-type = ["rlib", "cdylib"]
 
 [[bin]]
 name = "mp3enc-rust"

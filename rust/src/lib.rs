@@ -4,6 +4,7 @@ pub mod bands;
 pub mod bitstream;
 pub mod blockswitch;
 pub mod encoder;
+pub mod ffi;
 pub mod filterbank;
 pub mod huffman;
 pub mod mdct;

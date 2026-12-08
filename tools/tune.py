@@ -39,8 +39,12 @@ PARAMS = {
 INT_PARAMS = {"ton_ext", "tail_slack"}
 
 
+FIXED = ""
+
+
 def spec(p):
-    return ",".join(f"{k}={v}" for k, v in sorted(p.items()))
+    s = ",".join(f"{k}={v}" for k, v in sorted(p.items()))
+    return f"{FIXED},{s}" if FIXED else s
 
 
 def to48k(src, dst):
@@ -93,12 +97,17 @@ def main():
     ap.add_argument("--rounds", type=int, default=4)
     ap.add_argument("--rates", default="96,128")
     ap.add_argument("--start", default="", help="MP3_TUNE string to start from")
+    ap.add_argument("--fixed", default="", help="extra MP3_TUNE settings that are not tuned, e.g. psy_fft=1")
+    ap.add_argument("--params", default="", help="comma-separated subset of parameters to tune")
     ap.add_argument("--holdout", default="", help="comma-separated items scored only before/after")
     ap.add_argument("files", nargs="+")
     a = ap.parse_args()
     files = a.files
     holdout = [h for h in a.holdout.split(",") if h]
     rates = [int(r) for r in a.rates.split(",")]
+    global FIXED
+    FIXED = a.fixed
+    names = [n for n in a.params.split(",") if n] or list(PARAMS)
     os.makedirs(OUT, exist_ok=True)
     log = open(os.path.join(OUT, "log.jsonl"), "a")
 
@@ -118,7 +127,7 @@ def main():
         t0 = time.time()
         for rnd in range(a.rounds):
             improved = False
-            for name in sorted(PARAMS, key=lambda n: n != "tilt"):  # newest parameter first
+            for name in names:
                 for sign in (+1, -1):
                     cand = dict(params)
                     cand[name] = clamp(name, params[name] + sign * steps[name])

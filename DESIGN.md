@@ -324,5 +324,9 @@ Measure TOTAL_LAG once (encode a click, decode with `--no-tag` via ffmpeg, find 
   the SQAM holdout unchanged (CBR 128 −1.157 vs −1.153, V2 identical) and castanets pre-echo
   slightly worse. Our per-band, per-window scalefactors already shape the noise; subblock_gain
   only re-signals the same steps. Not kept.
+- An FFT-based psy model (ISO model 2 style: 1024 / 3×256-point Hann FFTs aligned with the
+  MDCT block, ⅓-bark partitions, unpredictability tonality, SMR mapped onto the MDCT bands) was
+  built and tuned on SQAM: holdout J −3.15 vs −2.93 for the MDCT model. Not merged; the code is
+  on branch `experiment/fft-psy`.
 - Real-audio clips for tuning: `testdata/real_horn.wav`, `testdata/real_speech.wav`;
   `tools/preecho.py out.mp3` measures pre-echo on castanets_mono (LAME V2: −60 dB).

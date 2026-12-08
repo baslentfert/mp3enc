@@ -185,10 +185,10 @@ Relation to the bitstream (MPEG-1):
    `noise(q) = Σ (|x| − ix^(4/3)A)² ≤ xmin_b` and no ix > 8191 (binary search; a band
    whose energy ≤ xmin gets q = 45). Call it `q_b`.
 2. For m in [2, 4] (scalefac_scale 0, then 1):
-   `gg = min(max_b q_b + 210,  min_{b has sf}(q_b + 210 + m·sfmax_b),  q_tail + 210 + TAIL_SLACK)`,
+   `gg = min(max_{b: q_b < 45} q_b + 210  (bands with energy ≤ xmin are left out; 45 if none),  min_{b has sf}(q_b + 210 + m·sfmax_b),  q_tail + 210 + TAIL_SLACK)`,
    clamp to [0, 255]; TAIL_SLACK = 8 *(tune)* (band 21 / short band 12 are allowed to be noisier).
    `sf_b = clamp(ceil((gg − 210 − q_b)/m), 0, sfmax_b)`.
-   If no band needed clamping with m = 2, take it; else use m = 4.
+   Compute gg for m = 2 and m = 4 and use the m with the larger gg (m = 2 on a tie).
 3. Long blocks: if every sfb 11..20 has `sf_b ≥ pretab_b`, subtract pretab and set preflag = 1.
 4. Quantize all lines with the final (gg, sf); if any ix > 8191, gg += 1 until valid.
 Result: `ideal = (gg, sf, scalefac_scale, preflag)` and its bit count `b_i`.

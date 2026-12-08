@@ -168,7 +168,8 @@ struct Quantizer {
         var best: (gg: Int, scs: Int)?
         for scs in 0...1 {
             let mult = scs == 0 ? 2 : 4
-            var gg = (q.max() ?? 45) + 210
+            // Bands already below their allowed noise (q = 45, coded as zeros) do not set the gain.
+            var gg = (q.filter { $0 < 45 }.max() ?? 45) + 210
             for b in 0..<n {
                 if hasSF(b) {
                     gg = min(gg, q[b] + 210 + mult * Self.sfMax(b, short: isShort))

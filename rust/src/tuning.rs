@@ -46,6 +46,12 @@ pub struct Tuning {
     pub resample_lp: f64,
     /// Outer-loop iterations after a budget fit (0 = off).
     pub outer_iter: f64,
+    /// CBR encodes as MPEG-2 LSF up to this many kbps per channel (0 disables).
+    pub lsf_kbps: f64,
+    /// VBR encodes as MPEG-2 LSF from this V level up (10 disables).
+    pub lsf_vbr: f64,
+    /// Extra VBR Q_DB when coding at an LSF rate.
+    pub lsf_q: f64,
 }
 
 impl Default for Tuning {
@@ -75,6 +81,9 @@ impl Default for Tuning {
             vbr_base: -15.5,
             resample_lp: 17500.0,
             outer_iter: 8.0,
+            lsf_kbps: 40.0,
+            lsf_vbr: 6.0,
+            lsf_q: 0.0,
         }
     }
 }
@@ -116,6 +125,9 @@ impl Tuning {
                 "vbr_base" => t.vbr_base = x,
                 "resample_lp" => t.resample_lp = x,
                 "outer_iter" => t.outer_iter = x,
+                "lsf_kbps" => t.lsf_kbps = x,
+                "lsf_vbr" => t.lsf_vbr = x,
+                "lsf_q" => t.lsf_q = x,
                 other => panic!("MP3_TUNE: unknown parameter {other}"),
             }
         }

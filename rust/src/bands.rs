@@ -33,6 +33,8 @@ impl Band {
 
 pub struct Layout {
     pub short: bool,
+    /// MPEG-2 LSF sample rate (scalefactors coded with the 9-bit scalefac_compress).
+    pub lsf: bool,
     pub bands: Vec<Band>,
     /// Frequency spacing of the lines in Hz.
     pub line_hz: f64,
@@ -40,11 +42,16 @@ pub struct Layout {
     pub parts: usize,
 }
 
+/// Table index of a sample rate: 0..2 MPEG-1 (44.1 / 48 / 32 kHz), 3..5 MPEG-2 LSF
+/// (22.05 / 24 / 16 kHz). The header field is `index % 3`, the ID bit `index < 3`.
 pub fn sample_rate_index(fs: u32) -> Option<usize> {
     match fs {
         44100 => Some(0),
         48000 => Some(1),
         32000 => Some(2),
+        22050 => Some(3),
+        24000 => Some(4),
+        16000 => Some(5),
         _ => None,
     }
 }
@@ -65,7 +72,7 @@ impl Layout {
                 hi: t[b + 1],
             })
             .collect();
-        Layout { short: false, bands, line_hz: fs as f64 / 2.0 / 576.0, parts: 22 }
+        Layout { short: false, lsf: sr >= 3, bands, line_hz: fs as f64 / 2.0 / 576.0, parts: 22 }
     }
 
     pub fn short(sr: usize, fs: u32) -> Layout {
@@ -89,7 +96,7 @@ impl Layout {
                 });
             }
         }
-        Layout { short: true, bands, line_hz: fs as f64 / 2.0 / 192.0, parts: 13 }
+        Layout { short: true, lsf: sr >= 3, bands, line_hz: fs as f64 / 2.0 / 192.0, parts: 13 }
     }
 }
 

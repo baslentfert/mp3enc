@@ -80,7 +80,7 @@ pub fn write_tag(frame: &mut [u8], side_bytes: usize, info: &TagInfo) {
     let d = ((info.enc_delay & 0xFFF) << 12) | (info.padding & 0xFFF);
     put(&d.to_be_bytes()[1..]);
     let sr_bits = match info.sample_rate {
-        32000 => 0,
+        0..=32000 => 0,
         44100 => 1,
         _ => 2,
     };

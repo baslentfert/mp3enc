@@ -1,6 +1,7 @@
 # MP3 encoder — shared design (Swift + Rust)
 
-Two independent implementations of the same MPEG-1 Layer III encoder:
+Two independent implementations of the same MPEG-1 Layer III encoder (Rust also writes
+MPEG-2 LSF Layer III at 16 / 22.05 / 24 kHz, §12; the Swift port of §12 is pending):
 
 - `swift/` — Swift package, library `MP3Core` + executable `mp3enc-swift`
 - `rust/`  — Cargo crate, library + binary `mp3enc-rust`, **std only, no crates**
@@ -23,12 +24,14 @@ decoder errors, alignment (must be lag 0 thanks to the LAME tag), length, SNR.
   min(lowpass, 15.5 kHz), centred kernel so no delay is added). Holdout PEAQ: 64 kbps −2.80 → −2.61,
   96 kbps −2.00 → −1.67, 128 kbps −1.09 → −0.80, V5 −1.60 → −1.22 (LAME −2.59 / −1.68 / −0.98 / −1.31).
   Costs bandwidth (~15.5 kHz) but wins on every measured clip set.
+- **Lower rates are encoded as MPEG-2 LSF** (Rust): CBR ≤ 40 kbps per channel (stereo ≤ 80) and
+  VBR V6–V9 are resampled to 16 / 22.05 / 24 kHz and written as MPEG-2 Layer III, see §12.
 - Input: WAV (PCM 8/16/24/32-bit int, 32/64-bit float, WAVE_FORMAT_EXTENSIBLE),
   1–2 channels (more → error). Whole file is loaded into memory as Float/f32
   scaled to **±32768** (i.e. int16 units). **The polyphase filterbank input is divided by
   32768** so the spectrum is in full-scale = 1.0 units, which is what decoders reconstruct
-  (global_gain 210 ↔ amplitude 1.0). The attack detector works on the int16-unit PCM. Rates 32000/44100/48000 only (MPEG-1);
-  others → clear error. (Swift may additionally decode/resample other inputs via
+  (global_gain 210 ↔ amplitude 1.0). The attack detector works on the int16-unit PCM. Rates 32000/44100/48000
+  (MPEG-1) and, in Rust, 16000/22050/24000 (MPEG-2 LSF); others → clear error. (Swift may additionally decode/resample other inputs via
   AVFoundation — that is Swift-only extra.)
 - Output: MPEG-1 Layer III, CBR (`-b kbps`) or VBR (`-V 0..9`, default `-V 2`),
   modes joint stereo (default for stereo), stereo, mono (`-m j|s|m`).
@@ -37,6 +40,7 @@ decoder errors, alignment (must be lag 0 thanks to the LAME tag), length, SNR.
   and padding) so ffmpeg trims exactly (compare.py must report `lag=+0 len +0`).
 
 CLI (both): `mp3enc-xxx [-b kbps | -V n] [-m j|s|m] [--lowpass Hz] [--no-tag] [-q] in.wav out.mp3`
+(Rust also `--resample Hz`: force the coded sample rate, any supported rate ≤ the input rate.)
 Print a one-line summary at the end: frames, avg kbps, seconds, ×realtime.
 
 ## 1. Frame pipeline
@@ -169,7 +173,8 @@ for by raising Q_DB everywhere: V2 −0.20 → −0.46 at equal bitrate), so VBR
 
 Allowed noise: `xmin_b = max(thr_b, ath_b) · 10^(Q_DB/10)`.
 Q_DB: VBR per-level table V0…V9 = −15.5, −12.2, −8.9, −5.6, −2.3, −0.5, 2.0, 3.4, 5.2, 9.8
-*(calibrated so each level ≈ the LAME level's bitrate on the holdout set; V5–V9 run at 32 kHz)*; CBR 0.
+*(calibrated so each level ≈ the LAME level's bitrate on the holdout set; V5 runs at 32 kHz)*; CBR 0.
+Levels coded as MPEG-2 LSF use their own table (§12).
 
 ## 6. Stereo (per frame, stereo input, `-m j`)
 
@@ -305,7 +310,7 @@ u32be quality (VBR: V·10, CBR: 0). Then the 36-byte LAME extension:
 [19]     flags/ATH: 0
 [20]     bitrate: CBR kbps, VBR minimum 32 (clamp 255)
 [21..23] 12-bit encoder delay | 12-bit padding
-[24]     misc: source sample rate bits 6–7 (0 = 32k, 1 = 44.1k, 2 = 48k)
+[24]     misc: source sample rate bits 6–7 (0 = ≤ 32k, 1 = 44.1k, 2 = 48k) — of the coded stream
 [25]     mp3 gain: 0
 [26..27] preset/surround: 0
 [28..31] music length = bytes (u32be, same as above)
@@ -318,6 +323,7 @@ Gapless: ffmpeg keeps decoded samples [start_pad + 529, nFrames·1152 − end_pa
 Measure TOTAL_LAG once (encode a click, decode with `--no-tag` via ffmpeg, find its position):
 `start_pad = TOTAL_LAG − 529` (prepend zeros to the input if that would be negative),
 `end_pad = nFrames·1152 − start_pad − N`. Measured (Swift): **TOTAL_LAG = 1057** → start_pad = 528, no prepending needed.
+(MPEG-2 LSF: the same TOTAL_LAG and 529, with 576 instead of 1152 samples per frame, §12.)
 
 ## 10. Verification checklist
 
@@ -355,3 +361,119 @@ Measure TOTAL_LAG once (encode a click, decode with `--no-tag` via ffmpeg, find 
   The 32 kHz encoding at low CBR rates did (see §0).
 - Real-audio clips for tuning: `testdata/real_horn.wav`, `testdata/real_speech.wav`;
   `tools/preecho.py out.mp3` measures pre-echo on castanets_mono (LAME V2: −60 dB).
+
+## 12. MPEG-2 LSF (ISO 13818-3 Layer III at 16 / 22.05 / 24 kHz) — Rust
+
+Everything not listed here is exactly as in §1–§9 (filterbank, MDCT, psy, stereo, quantizer,
+Huffman, outer loop), run on the LSF sample rate and its band tables.
+
+**When** (encoder entry, before §1). Coded channels `nch` (mono input or `-m m` → 1).
+Per-setting table (CBR by kbps per channel = kbps/2 for stereo, kbps for mono):
+
+| setting | coded rate | lowpass (Hz) |
+|---|---|---|
+| CBR ≤ 8 kbps/ch | 16000 | 4000 |
+| CBR 9–16 kbps/ch (stereo 32) | 16000 | 5500 |
+| CBR 17–24 kbps/ch (stereo 40, 48) | 16000 | 7000 |
+| CBR 25–32 kbps/ch (stereo 56, 64) | 22050 | 9000 |
+| CBR 33–40 kbps/ch (stereo 80) | 24000 | 11000 |
+| VBR V6, V7, V8 | 24000 | 11000 |
+| VBR V9 | 16000 | 7000 |
+
+Tuning knobs: `lsf_kbps` = 40 (largest kbps/ch that goes LSF; 0 = never), `lsf_vbr` = 6 (lowest V level
+that goes LSF; 10 = never). With both off the output is bit-identical to the MPEG-1-only encoder.
+Order of decisions: `--resample` forces the rate (must be ≤ input, else error); else if the
+table applies: input above the table rate → resample to it; input already at 16–24 kHz → keep
+its rate (with the table lowpass); else CBR rates that exist only in LSF (8, 16, 24, 144 kbps) →
+16 kHz (144: 24 kHz), lowpass = default clamped to 0.98·fs/2; MPEG-1-only rates (192–320) with
+input < 32 kHz → error; else the 32 kHz rule of §0. `--lowpass` overrides the table lowpass.
+Resampler as §0 with cutoff `min(lowpass, 15500·to/32000)`. The lowpass in the MDCT is also
+clamped to 0.98·fs/2. Keep it below the start of the last long band (no scalefactor):
+sfbLong[21]·fs/1152 = 7250 Hz at 16 kHz, 9990 at 22.05, 11250 at 24 — at 16 kHz, 7500 Hz measured
+0.12 ODG worse than 7000.
+
+**Bands**: table index 3 = 22.05 kHz, 4 = 24 kHz, 5 = 16 kHz (`sfbLong` / `sfbShort` rows 3..5,
+ISO 13818-3 Table B.2, identical to FFmpeg's band_size_long/short):
+```
+long 22050/16000: 0 6 12 18 24 30 36 44 54 66 80 96 116 140 168 200 238 284 336 396 464 522 576
+long 24000:       0 6 12 18 24 30 36 44 54 66 80 96 114 136 162 194 232 278 332 394 464 540 576
+short 22050: 0 4 8 12 18 24 32 42 56 74 100 132 174 192
+short 24000: 0 4 8 12 18 26 36 48 62 80 104 136 180 192
+short 16000: 0 4 8 12 18 26 36 48 62 80 104 134 174 192
+```
+Line spacing in psy / lowpass uses the real fs (fs/2/576 long, fs/2/192 short).
+
+**Framing**: one granule (576 samples) per frame. `nFrames = ceil((N + TOTAL_LAG)/576)`,
+`end_pad = nFrames·576 − start_pad − N` (TOTAL_LAG = 1057, start_pad = 528 unchanged; measured
+lag +0 / len ±1 on all test files). Block-type decisions are per granule exactly as §3
+(granule g = frame k).
+
+**Header**: ID bit = 0 (byte 1 = 0xF3; 0xF2 would be with CRC, not used); sampling field = index − 3
+(22050 → 0, 24000 → 1, 16000 → 2); bitrate index 1..14 = 8, 16, 24, 32, 40, 48, 56, 64, 80, 96,
+112, 128, 144, 160 kbps. Frame bytes `floor(72000·kbps/fs) + padding`; CBR padding accumulator
+`rem += (72000·kbps) mod fs`.
+
+**Side info** (mono 9 bytes, stereo 17): `main_data_begin 8 | private_bits 1 (mono) / 2 (stereo)`,
+no scfsi; then per channel (one granule): `part2_3_length 12 | big_values 9 | global_gain 8 |
+scalefac_compress 9 | window_switching_flag 1 | …(as MPEG-1)… | scalefac_scale 1 | count1table_select 1`
+— **no preflag bit**. Window switching region0 for the implicit split: block type 2 → 36 lines
+(as MPEG-1); types 1/3 → `sfbLong[8]` = 54 lines in LSF (36 in MPEG-1). The Huffman analyzer must
+use exactly what decoders derive (FFmpeg/mpg123: 36 short, 54 long-type LSF).
+
+**Reservoir**: cap 255 bytes (8-bit main_data_begin) instead of 511, everywhere RESV_MAX appears
+(stream writer and CBR fill rule).
+**CBR rate control**: `meanGr = 8·S_k` (one granule); the single granule is the "last" one: factor
+1.0 on the reservoir and 8 bits kept back for the byte padding.
+**VBR**: `maxBits = min(4095, 8·(S_160 + R)/nch)` (largest LSF bitrate 160 kbps); pick the smallest
+LSF bitrate index whose slot fits. VBR tag frame starts at bitrate index 9 (80 kbps in LSF) and
+grows until `4 + sideInfo + 156` bytes fit (as §9; offset 4 + 9 / 4 + 17).
+VBR Q_DB for levels coded as LSF (`VBR_Q_DB_LSF`, V0…V9):
+`−15.5, −12.2, −8.9, −5.6, −2.3, −0.5, −2.18, −0.94, 0.63, 0.54` — V6–V9 calibrated so the holdout
+bitrate matches LAME (81 / 74 / 66 / 50 kbps); V0–V5 only apply when forced (`--resample` or LSF
+input) and are copies of the MPEG-1 values (uncalibrated).
+
+**Scalefactors** (no intensity stereo, so the normal 13818-3 table): the quantizer works with
+canonical scalefactors and preflag = 0 throughout (§7 step 3 is MPEG-1 only); sf limits are the
+MPEG-1 ones (long sfb 0..10 ≤ 15, 11..20 ≤ 7; short sfb 0..5 ≤ 15, 6..11 ≤ 7), which table 0
+always holds. Decoding of scalefac_compress `c`:
+```
+c < 400:  slen = [(c>>4)/5, (c>>4)%5, (c&15)>>2, c&3]          table 0, preflag 0
+c < 500:  c−=400; slen = [(c>>2)/5, (c>>2)%5, c&3, 0]           table 1, preflag 0
+else:     c−=500; slen = [c/3, c%3, 0, 0]                        table 2, preflag 1
+nr_of_sfb (scalefactor slots per partition; short = sfb × 3 windows):
+  table 0: long 6 5 5 5    short 9 9 9 9
+  table 1: long 6 5 7 3    short 9 9 12 6
+  table 2: long 11 10 0 0  short 18 18 0 0     (mixed blocks not used)
+max slen per partition: table 0 [4,4,3,3], table 1 [4,4,3,0], table 2 [3,2,0,0]
+```
+Encoding (part2 bit count and final scalefac_compress, also used inside the rate loops): for each
+table t = 0, 1, 2 (t = 2 only for long blocks, and only if every sfb 11..20 has sf ≥ pretab; then
+use sf − pretab): slen_i = bits needed for the max sf of partition i (slots in order: long sfb
+0..20, short slot 3·sfb + w); skip t if any slen_i exceeds its max; bits = Σ nr_i·slen_i; code
+t0 `((s1·5 + s2) << 4) + (s3 << 2) + s4`, t1 `400 + ((s1·5 + s2) << 2) + s3`, t2 `500 + s1·3 + s2`.
+Take the fewest bits (ties: lowest table). If table 2 wins, the coded granule gets preflag = 1 and
+sf − pretab (same step sizes). Main data: the slots in order, partition i in slen_i bits.
+Not tried: table 2 for short blocks (decoders ignore preflag there; legal but never needed).
+
+**PEAQ** (SQAM holdout, ODG; ours vs LAME 3.100, kbps, coded rate):
+
+| setting | before (MPEG-1) | LSF (now) | LAME |
+|---|---|---|---|
+| CBR 32 | −3.29 @ 32k | −2.53 @ 16k | −3.51 @ 16k |
+| CBR 40 | −3.19 @ 32k | −2.49 @ 16k | −2.66 @ 16k |
+| CBR 48 | −3.03 @ 32k | −2.32 @ 16k | −3.58 @ 22.05k |
+| CBR 56 | −2.82 @ 32k | −2.30 @ 22.05k | −3.66 @ 24k |
+| CBR 64 | −2.61 @ 32k | −2.16 @ 22.05k | −2.59 @ 24k |
+| CBR 80 | −2.19 @ 32k | −1.93 @ 24k | −2.30 @ 32k |
+| V6 | −1.85 @ 81 | −1.40 @ 81, 24k | −1.86 @ 81, 44.1k |
+| V7 | −2.18 @ 74 | −1.58 @ 74, 24k | −1.90 @ 74, 32k |
+| V8 | −2.42 @ 66 | −1.84 @ 66, 24k | −1.86 @ 66, 24k |
+| V9 | −2.95 @ 50 | −2.07 @ 50, 16k | −2.26 @ 50, 22.05k |
+
+Sweeps (fixed bitrate, rate × lowpass): at every CBR rate 32–64 the lowest tried lowpass scored
+best (e.g. CBR 32 at 16 kHz: 4000 Hz −2.44, 5500 −2.53, 7000 −2.73) — PEAQ rewards narrow bands, so
+lowpasses were held near LAME's (5.5 / 7 / 7.6 / 9.8 / 11 kHz) rather than pushed lower; at equal
+lowpass 16 kHz beat 22.05 and 24 kHz up to 48 kbps. VBR at LAME's bitrates preferred wider bands
+(V7 24 kHz: 9000 Hz −1.78, 10000 −1.69, 11000 −1.58). Also measured but **not** switched: CBR 96 at
+24 kHz/11 kHz −1.52 (MPEG-1 32 kHz −1.67), CBR 112 −1.18 (= MPEG-1) — kept at 32 kHz for bandwidth.
+Mono (`-m m`, scored against the stereo source): 32 kbps −3.43 → −3.24 (LAME −3.66), 40 −3.38 → −3.31.

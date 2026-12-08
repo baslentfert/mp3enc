@@ -1,6 +1,7 @@
 # mp3encoder
 
-Een eigen MPEG-1 Layer III (MP3) encoder, helemaal zelf geschreven, in twee talen:
+Een eigen MPEG-1 Layer III (MP3) encoder, helemaal zelf geschreven, in twee talen
+(de Rust-versie schrijft bij lage bitrates ook MPEG-2 LSF, 16–24 kHz):
 
 | | Swift | Rust |
 |---|---|---|
@@ -21,6 +22,7 @@ mp3enc-rust  (zelfde opties, invoer alleen WAV)
   -V 2        variabele bitrate, 0 = beste kwaliteit … 9 = kleinste (standaard -V 2)
   -m j|s|m    joint stereo (standaard), stereo, mono
   --lowpass   lowpassfrequentie in Hz
+  --resample  (alleen Rust) codeer op deze samplerate (16000 … 48000, ≤ invoer)
   --no-tag    geen Xing/LAME-infoframe (dan geen gapless-info)
 ```
 
@@ -65,12 +67,12 @@ voor het afstemmen zijn gebruikt. Swift en Rust geven (vrijwel) identieke uitvoe
 
 | modus | deze encoder | LAME |
 |---|---|---|
-| CBR 32 | −3.29 | −3.51 |
-| CBR 40 | −3.19 | −2.66 |
-| CBR 48 | −3.03 | −3.58 |
-| CBR 56 | −2.82 | −3.66 |
-| CBR 64 | −2.61 | −2.59 |
-| CBR 80 | −2.19 | −2.30 |
+| CBR 32 | −2.53 | −3.51 |
+| CBR 40 | −2.49 | −2.66 |
+| CBR 48 | −2.32 | −3.58 |
+| CBR 56 | −2.30 | −3.66 |
+| CBR 64 | −2.16 | −2.59 |
+| CBR 80 | −1.93 | −2.30 |
 | CBR 96 | −1.67 | −1.68 |
 | CBR 112 | −1.18 | −1.51 |
 | CBR 128 | −0.68 | −0.98 |
@@ -85,13 +87,13 @@ voor het afstemmen zijn gebruikt. Swift en Rust geven (vrijwel) identieke uitvoe
 | V3 | −0.41 @ 144 | −0.27 |
 | V4 | −0.84 @ 121 | −0.63 |
 | V5 | −1.22 @ 96 | −1.31 @ 97 |
-| V6 | −1.85 @ 81 | −1.86 |
-| V7 | −2.18 @ 74 | −1.90 |
-| V8 | −2.42 @ 66 | −1.86 |
-| V9 | −2.95 @ 50 | −2.26 |
+| V6 | −1.40 @ 81 | −1.86 |
+| V7 | −1.58 @ 74 | −1.90 |
+| V8 | −1.84 @ 66 | −1.86 |
+| V9 | −2.07 @ 50 | −2.26 |
 
-CBR ≤ 128 kbps en V5–V9 coderen op 32 kHz. LAME gebruikt bij 40 kbps en V7–V9 MPEG-2 (16–24 kHz),
-dat ondersteunt deze encoder nog niet. Bij 192/224 kbps ligt LAME nog ±0.06–0.09 voor.
+CBR 96–128 kbps en V5 coderen op 32 kHz; CBR ≤ 80 kbps en V6–V9 als MPEG-2 LSF op 16–24 kHz
+(Rust; Swift volgt — tot dan geven Swift en Rust daar verschillende uitvoer, de tabel toont Rust). Bij 192/224 kbps ligt LAME nog ±0.06–0.09 voor.
 
 Afstemmen: `tools/tune.py` (coördinaatzoektocht op PEAQ, met aparte testset), `tools/peaq_score.py`, `tools/sweep.py` (alle standen vs LAME).
 

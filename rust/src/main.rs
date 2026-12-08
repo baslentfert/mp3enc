@@ -1,11 +1,11 @@
-//! Command-line front end: `mp3enc-rust [-b kbps | -V n] [-m j|s|m] [--lowpass Hz] [--no-tag] [-q] in.wav out.mp3`
+//! Command-line front end: `mp3enc-rust [-b kbps | -V n] [-m j|s|m] [--lowpass Hz] [--resample Hz] [--no-tag] [-q] in.wav out.mp3`
 
 use mp3enc::encoder::{self, ChannelMode, Config, RateMode};
 use mp3enc::wav;
 use std::process::ExitCode;
 use std::time::Instant;
 
-const USAGE: &str = "usage: mp3enc-rust [-b kbps | -V n] [-m j|s|m] [--lowpass Hz] [--no-tag] [-q] in.wav out.mp3";
+const USAGE: &str = "usage: mp3enc-rust [-b kbps | -V n] [-m j|s|m] [--lowpass Hz] [--resample Hz] [--no-tag] [-q] in.wav out.mp3";
 
 struct Args {
     cfg: Config,
@@ -41,6 +41,10 @@ fn parse_args() -> Result<Args, String> {
             "--lowpass" => {
                 let v = value("--lowpass")?;
                 cfg.lowpass = Some(v.parse().map_err(|_| format!("bad lowpass '{v}'"))?);
+            }
+            "--resample" => {
+                let v = value("--resample")?;
+                cfg.out_rate = Some(v.parse().map_err(|_| format!("bad sample rate '{v}'"))?);
             }
             "--no-tag" => cfg.write_tag = false,
             "-q" => quiet = true,

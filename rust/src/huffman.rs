@@ -137,8 +137,9 @@ pub fn analyze(ix: &[u32; 576], block_type: u8, sfb_long: &[usize; 23]) -> HuffI
     let mut costs = [0u32; 32];
     let big_bits;
     if block_type != 0 {
-        // Window switching: region0 = lines 0..36, region1 = rest.
-        let r1 = 36.min(big_end);
+        // Window switching: region0 = lines 0..36 (short; sfbShort[3]·3) or 0..sfbLong[8]
+        // (start/stop: 36 in MPEG-1, 54 in LSF), region1 = rest.
+        let r1 = if block_type == 2 { 36 } else { sfb_long[8] }.min(big_end);
         let m0 = segment_costs(ix, 0, r1, &mut costs);
         let (t0, c0) = best_table(m0, |t| costs[t]);
         let m1 = segment_costs(ix, r1, big_end, &mut costs);
@@ -344,7 +345,7 @@ mod tests {
                 ix[i] = rng.below(lim);
                 neg[i] = rng.below(2) == 1;
             }
-            let info = analyze(&ix, block_type, &SFB_LONG[(iter % 3) as usize]);
+            let info = analyze(&ix, block_type, &SFB_LONG[(iter % 6) as usize]);
             let mut bw = BitWriter::new();
             write(&mut bw, &ix, &neg, &info);
             assert_eq!(bw.bit_len() as u32, info.bits, "iter {iter}");

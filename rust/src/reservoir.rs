@@ -3,8 +3,10 @@
 
 use std::collections::VecDeque;
 
-/// Maximum main_data_begin (9 bits).
+/// Maximum main_data_begin (9 bits, MPEG-1).
 pub const RESV_MAX: usize = 511;
+/// Maximum main_data_begin in MPEG-2 LSF (8 bits).
+pub const RESV_MAX_LSF: usize = 255;
 
 #[derive(Default)]
 pub struct StreamWriter {
@@ -13,12 +15,19 @@ pub struct StreamWriter {
     free: VecDeque<usize>,
     /// Start offset of every audio frame in `out`.
     pub frame_offsets: Vec<usize>,
+    /// Reservoir cap (largest main_data_begin).
+    max: usize,
 }
 
 impl StreamWriter {
     /// Start a stream with `prefix` bytes reserved (e.g. for the Xing/Info frame).
     pub fn new(prefix: usize) -> Self {
-        StreamWriter { out: vec![0; prefix], ..Default::default() }
+        Self::with_max(prefix, RESV_MAX)
+    }
+
+    /// Same with a given reservoir cap (RESV_MAX_LSF for MPEG-2 LSF).
+    pub fn with_max(prefix: usize, max: usize) -> Self {
+        StreamWriter { out: vec![0; prefix], max, ..Default::default() }
     }
 
     /// Reservoir bytes available to the next frame (= its main_data_begin).
@@ -48,7 +57,7 @@ impl StreamWriter {
         let rest = &main[in_resv..];
         self.out[slot_start..slot_start + rest.len()].copy_from_slice(rest);
         self.free.extend(slot_start + rest.len()..slot_start + slot);
-        while self.free.len() > RESV_MAX {
+        while self.free.len() > self.max {
             self.free.pop_front(); // stays zero (ancillary data)
         }
     }

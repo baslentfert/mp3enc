@@ -1,7 +1,7 @@
 //! Noise-shaped quantization: ideal scalefactors per band, then global-gain fitting
 //! to a bit budget (DESIGN §7). Spectrum units: full scale = 1.0.
 
-use crate::bands::{Band, Layout};
+use crate::bands::{Band, Layout, PRETAB};
 use crate::huffman::{self, HuffInfo};
 use std::sync::OnceLock;
 
@@ -127,6 +127,76 @@ pub fn scalefactor_compress(sf: &[i32; 39], short: bool, scfsi: &[bool; 4]) -> (
         .expect("scalefactors exceed their limits")
 }
 
+/// LSF scalefactor partitions (number of scalefactor slots per slen group), ISO 13818-3
+/// Table B.6 without intensity stereo: `[table][long = 0 | short = 1]`.
+const LSF_NR: [[[usize; 4]; 2]; 3] = [
+    [[6, 5, 5, 5], [9, 9, 9, 9]],
+    [[6, 5, 7, 3], [9, 9, 12, 6]],
+    [[11, 10, 0, 0], [18, 18, 0, 0]],
+];
+/// Largest slen per partition that each LSF table can signal.
+const LSF_MAX_SLEN: [[u32; 4]; 3] = [[4, 4, 3, 3], [4, 4, 3, 0], [3, 2, 0, 0]];
+
+/// Decode an LSF scalefac_compress (0..511, no intensity stereo) into
+/// (slen per partition, slots per partition, preflag).
+pub fn lsf_slen(c: usize, short: bool) -> ([u32; 4], [usize; 4], bool) {
+    let c = c as u32;
+    let (t, slen, preflag) = if c < 400 {
+        (0, [(c >> 4) / 5, (c >> 4) % 5, (c & 15) >> 2, c & 3], false)
+    } else if c < 500 {
+        let c = c - 400;
+        (1, [(c >> 2) / 5, (c >> 2) % 5, c & 3, 0], false)
+    } else {
+        let c = c - 500;
+        (2, [c / 3, c % 3, 0, 0], true)
+    };
+    (slen, LSF_NR[t][short as usize], preflag)
+}
+
+/// Cheapest LSF scalefactor encoding for the canonical scalefactors `sf` (preflag not applied).
+/// Table 2 (which implies preflag) is only tried for long blocks, with pretab subtracted.
+/// Returns (scalefac_compress, part2 bits, preflag).
+pub fn lsf_scalefactor_compress(sf: &[i32; 39], short: bool) -> (usize, u32, bool) {
+    let mut best: Option<(usize, u32, bool)> = None;
+    for t in 0..3 {
+        if t == 2 && short {
+            continue;
+        }
+        let mut v = *sf;
+        if t == 2 {
+            if (11..21).any(|b| v[b] < PRETAB[b]) {
+                continue;
+            }
+            for b in 11..21 {
+                v[b] -= PRETAB[b];
+            }
+        }
+        let nr = LSF_NR[t][short as usize];
+        let mut slen = [0u32; 4];
+        let mut slot = 0;
+        let mut ok = true;
+        for i in 0..4 {
+            let m = v[slot..slot + nr[i]].iter().copied().max().unwrap_or(0);
+            slot += nr[i];
+            slen[i] = bits_needed(m);
+            ok &= slen[i] <= LSF_MAX_SLEN[t][i];
+        }
+        if !ok {
+            continue;
+        }
+        let bits: u32 = (0..4).map(|i| nr[i] as u32 * slen[i]).sum();
+        let c = match t {
+            0 => (((slen[0] * 5 + slen[1]) << 4) + (slen[2] << 2) + slen[3]) as usize,
+            1 => 400 + (((slen[0] * 5 + slen[1]) << 2) + slen[2]) as usize,
+            _ => 500 + (slen[0] * 3 + slen[1]) as usize,
+        };
+        if best.map_or(true, |b| bits < b.1) {
+            best = Some((c, bits, t == 2));
+        }
+    }
+    best.expect("scalefactors exceed their limits")
+}
+
 fn ceil_div(a: i32, m: i32) -> i32 {
     -((-a).div_euclid(m))
 }
@@ -237,7 +307,11 @@ impl<'a> Quantizer<'a> {
     }
 
     fn part2_bits(&self, p: &Params) -> u32 {
-        scalefactor_compress(&p.sf, self.layout.short, &[false; 4]).1
+        if self.layout.lsf {
+            lsf_scalefactor_compress(&p.sf, self.layout.short).1
+        } else {
+            scalefactor_compress(&p.sf, self.layout.short, &[false; 4]).1
+        }
     }
 
     /// Total bits (part2 + part3) for parameters, or None on overflow.
@@ -294,7 +368,8 @@ impl<'a> Quantizer<'a> {
             }
         }
 
-        if !self.layout.short && bands[11..21].iter().all(|b| p.sf[b.part] >= b.pretab) {
+        // MPEG-1 only; LSF chooses preflag when encoding the scalefactors (finish()).
+        if !self.layout.short && !self.layout.lsf && bands[11..21].iter().all(|b| p.sf[b.part] >= b.pretab) {
             for b in &bands[11..21] {
                 p.sf[b.part] -= b.pretab;
             }
@@ -410,10 +485,24 @@ impl<'a> Quantizer<'a> {
         let ok = self.quantize(p);
         assert!(ok, "finish() called with overflowing parameters");
         let huff = huffman::analyze(&self.ix, self.block_type, self.sfb_long);
-        let (scalefac_compress, part2_bits) = scalefactor_compress(&p.sf, self.layout.short, &[false; 4]);
+        let mut params = p.clone();
+        let (scalefac_compress, part2_bits) = if self.layout.lsf {
+            let (c, bits, preflag) = lsf_scalefactor_compress(&p.sf, self.layout.short);
+            if preflag {
+                // Same step sizes, signalled through pretab.
+                debug_assert!(!p.preflag);
+                for b in 11..21 {
+                    params.sf[b] -= PRETAB[b];
+                }
+                params.preflag = true;
+            }
+            (c, bits)
+        } else {
+            scalefactor_compress(&p.sf, self.layout.short, &[false; 4])
+        };
         Coded {
             block_type: self.block_type,
-            params: p.clone(),
+            params,
             ix: self.ix,
             neg: self.neg,
             huff,
@@ -421,5 +510,76 @@ impl<'a> Quantizer<'a> {
             part2_bits,
             scfsi: [false; 4],
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every LSF scalefac_compress value decodes into slens within the table limits, and
+    /// re-encoding scalefactors that use exactly those slens yields the same (or a cheaper) code.
+    #[test]
+    fn lsf_scalefac_compress_round_trip() {
+        for short in [false, true] {
+            for c in 0..512usize {
+                let (slen, nr, preflag) = lsf_slen(c, short);
+                assert_eq!(nr.iter().sum::<usize>(), if short { 36 } else { 21 });
+                assert_eq!(preflag, c >= 500);
+                if preflag && short {
+                    continue;
+                }
+                // Scalefactors at the maximum of each partition (canonical form: pretab added back).
+                let mut sf = [0i32; 39];
+                let mut slot = 0;
+                for i in 0..4 {
+                    for _ in 0..nr[i] {
+                        sf[slot] = (1 << slen[i]) - 1;
+                        if preflag {
+                            sf[slot] += PRETAB[slot.min(20)];
+                        }
+                        slot += 1;
+                    }
+                }
+                let want: u32 = (0..4).map(|i| nr[i] as u32 * slen[i]).sum();
+                let (c2, bits, pf2) = lsf_scalefactor_compress(&sf, short);
+                assert!(bits <= want, "c={c} short={short}: {bits} > {want}");
+                let (slen2, nr2, pf3) = lsf_slen(c2, short);
+                assert_eq!(pf2, pf3);
+                assert_eq!((0..4).map(|i| nr2[i] as u32 * slen2[i]).sum::<u32>(), bits);
+                // The chosen code holds every scalefactor.
+                let mut slot = 0;
+                for i in 0..4 {
+                    for _ in 0..nr2[i] {
+                        let v = sf[slot] - if pf2 { PRETAB[slot] } else { 0 };
+                        assert!(v >= 0 && v < (1 << slen2[i]), "c={c} -> {c2} slot {slot}");
+                        slot += 1;
+                    }
+                }
+                if want == bits && c < 400 {
+                    // Table 0 codes are unique for their slens.
+                    assert!(c2 == c || c2 >= 400, "c={c} -> {c2}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn lsf_limits_match_mpeg1() {
+        // Table 0 holds every scalefactor within the MPEG-1 limits (sfb 0..10 <= 15, 11..20 <= 7).
+        let mut sf = [0i32; 39];
+        for b in 0..21 {
+            sf[b] = if b < 11 { 15 } else { 7 };
+        }
+        assert_eq!(lsf_scalefactor_compress(&sf, false), (399, 6 * 4 + 5 * 4 + 5 * 3 + 5 * 3, false));
+        let mut sf = [0i32; 39];
+        for slot in 0..36 {
+            sf[slot] = if slot < 18 { 15 } else { 7 };
+        }
+        assert_eq!(lsf_scalefactor_compress(&sf, true).0, 399);
+        // Pretab pattern alone: preflag via table 2 costs nothing.
+        let mut sf = [0i32; 39];
+        sf[11..21].copy_from_slice(&PRETAB[11..21]);
+        assert_eq!(lsf_scalefactor_compress(&sf, false), (500, 0, true));
     }
 }

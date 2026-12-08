@@ -65,7 +65,7 @@ impl Default for Tuning {
             lp_scale: 1.024,
             tilt: 0.95,
             vbr_base: -15.5,
-            resample_lp: 15500.0,
+            resample_lp: 17500.0,
             outer_iter: 8.0,
         }
     }

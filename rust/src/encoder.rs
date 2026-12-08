@@ -50,8 +50,9 @@ pub struct Encoded {
     pub lowpass: f64,
 }
 
-/// VBR quality offset step per V level: Q_DB = tuning.vbr_base + VBR_Q_STEP · V (calibrated to LAME bitrates).
-pub const VBR_Q_STEP: f64 = 3.3;
+/// VBR quality offset Q_DB per V level, calibrated so each level's average bitrate on the SQAM
+/// holdout matches LAME's (V5..V9 are encoded at 32 kHz). `tuning.vbr_base` shifts all levels.
+pub const VBR_Q_DB: [f64; 10] = [-15.5, -12.2, -8.9, -5.6, -2.3, -0.5, 2.0, 3.4, 5.2, 9.8];
 
 fn default_lowpass(rate: RateMode, nch: usize) -> f64 {
     match rate {
@@ -101,8 +102,9 @@ impl CbrFrames {
 }
 
 pub fn encode(audio: &Audio, cfg: &Config) -> Result<Encoded, String> {
-    // Low CBR rates: resample 44.1/48 kHz to 32 kHz first (finer resolution, less overhead).
-    if let RateMode::Cbr(_) = cfg.rate {
+    // Low rates (CBR, and VBR with an equally low lowpass): resample 44.1/48 kHz to 32 kHz
+    // first (finer resolution, less overhead).
+    {
         let tn = crate::tuning::get();
         let coded_ch = if audio.channels.len() == 1 || cfg.channel_mode == ChannelMode::Mono { 1 } else { 2 };
         let lp = cfg.lowpass.unwrap_or_else(|| default_lowpass(cfg.rate, coded_ch) * tn.lp_scale);
@@ -171,7 +173,7 @@ fn encode_at(audio: &Audio, cfg: &Config) -> Result<Encoded, String> {
     let mdct = Mdct::new(fs, lowpass, layouts.sfb_short);
     let q_db = match cfg.rate {
         RateMode::Cbr(_) => crate::tuning::get().cbr_q,
-        RateMode::Vbr(v) => crate::tuning::get().vbr_base + VBR_Q_STEP * v as f64,
+        RateMode::Vbr(v) => VBR_Q_DB[v as usize] + crate::tuning::get().vbr_base + 15.5,
     };
     let psy = Psy::new(&layouts, q_db);
 

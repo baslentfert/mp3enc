@@ -65,15 +65,35 @@ voor het afstemmen zijn gebruikt. Swift en Rust geven (vrijwel) identieke uitvoe
 
 | modus | deze encoder | LAME |
 |---|---|---|
-| CBR 128 kbps | −1.09 | −0.98 |
-| CBR 96 kbps | −1.67 | −1.68 |
-| CBR 80 kbps | −2.19 | −2.30 |
-| CBR 64 kbps | −2.61 | −2.59 |
-| VBR V0 | −0.09 @ 224 kbps | +0.01 @ 224 kbps |
-| VBR V2 | −0.20 @ 168 kbps | −0.12 @ 162 kbps |
-| VBR V5 | −1.60 @ 101 kbps | −1.31 @ 97 kbps |
+| CBR 32 | −3.29 | −3.51 |
+| CBR 40 | −3.19 | −2.66 |
+| CBR 48 | −3.03 | −3.58 |
+| CBR 56 | −2.82 | −3.66 |
+| CBR 64 | −2.61 | −2.59 |
+| CBR 80 | −2.19 | −2.30 |
+| CBR 96 | −1.67 | −1.68 |
+| CBR 112 | −1.18 | −1.51 |
+| CBR 128 | −0.80 | −0.98 |
+| CBR 160 | −0.56 | −0.37 |
+| CBR 192 | −0.33 | −0.03 |
+| CBR 224 | −0.23 | +0.05 |
+| CBR 256 | −0.16 | −0.03 |
+| CBR 320 | −0.11 | −0.01 |
+| V0 | −0.09 @ 224 | +0.01 @ 224 |
+| V1 | −0.11 @ 195 | −0.01 |
+| V2 | −0.20 @ 168 | −0.12 |
+| V3 | −0.41 @ 144 | −0.27 |
+| V4 | −0.84 @ 121 | −0.63 |
+| V5 | −1.22 @ 96 | −1.31 @ 97 |
+| V6 | −1.85 @ 81 | −1.86 |
+| V7 | −2.18 @ 74 | −1.90 |
+| V8 | −2.42 @ 66 | −1.86 |
+| V9 | −2.95 @ 50 | −2.26 |
 
-Afstemmen: `tools/tune.py` (coördinaatzoektocht op PEAQ, met aparte testset), `tools/peaq_score.py`.
+CBR ≤ 128 kbps en V5–V9 coderen op 32 kHz. LAME gebruikt bij 40 kbps en V7–V9 MPEG-2 (16–24 kHz),
+dat ondersteunt deze encoder nog niet. Bij 160–320 kbps ligt LAME 0.1–0.3 voor (oorzaak nog onbekend).
+
+Afstemmen: `tools/tune.py` (coördinaatzoektocht op PEAQ, met aparte testset), `tools/peaq_score.py`, `tools/sweep.py` (alle standen vs LAME).
 
 Snelheid (release, Apple Silicon): Swift ±150×, Rust ±250× realtime voor stereo.
 

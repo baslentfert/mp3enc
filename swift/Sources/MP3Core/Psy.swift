@@ -214,8 +214,9 @@ public enum Tuning {
     /// Outer-loop iterations after a budget fit (DESIGN.md §7).
     static let outerIterations = 8
     /// CBR encodes at 32 kHz when the lowpass is at or below this (Hz).
-    static let resampleLowpass = 15500.0
-    static let vbrBaseDB = -15.5
-    static let vbrStepDB = 3.3
-    static func vbrQualityDB(_ v: Int) -> Double { vbrBaseDB + vbrStepDB * Double(v) }
+    static let resampleLowpass = 17500.0
+    /// VBR quality offset per V level, calibrated so each level's bitrate on the SQAM holdout
+    /// matches LAME's (V5…V9 are encoded at 32 kHz).
+    static let vbrQualityTable = [-15.5, -12.2, -8.9, -5.6, -2.3, -0.5, 2.0, 3.4, 5.2, 9.8]
+    static func vbrQualityDB(_ v: Int) -> Double { vbrQualityTable[min(max(v, 0), 9)] }
 }

@@ -50,9 +50,10 @@ final class MP3CoreTests: XCTestCase {
         // Every frame header is where the previous frame's length says it should be.
         var o = 0, frames = 0
         while o + 4 <= mp3.count {
-            XCTAssertEqual(mp3[o], 0xFF, "sync at \(o)")
+            guard mp3[o] == 0xFF, mp3[o + 2] >> 4 != 0 else { XCTFail("sync at \(o)"); return }
             let br = MP3Encoder.bitrates[Int(mp3[o + 2] >> 4)]
-            o += 144000 * br / 44100 + Int((mp3[o + 2] >> 1) & 1)
+            let sr = [44100, 48000, 32000][Int((mp3[o + 2] >> 2) & 3)]  // 128 kbps is coded at 32 kHz
+            o += 144000 * br / sr + Int((mp3[o + 2] >> 1) & 1)
             frames += 1
         }
         XCTAssertEqual(o, mp3.count)

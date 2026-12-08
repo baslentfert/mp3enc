@@ -81,9 +81,10 @@ public final class MP3Encoder {
         lp *= Tuning.lowpassScale
         if let l = cfg.lowpass { lp = l }
 
-        // Low CBR rates: encode at 32 kHz (finer resolution, less overhead), like LAME.
+        // Low rates (CBR, and VBR with an equally low lowpass): encode at 32 kHz (finer
+        // resolution, less overhead), like LAME.
         var rate = audio.sampleRate
-        if case .cbr = cfg.rate, rate > 32000, lp <= Tuning.resampleLowpass {
+        if rate > 32000, lp <= Tuning.resampleLowpass {
             channels = channels.map { Resampler.resample($0, from: rate, to: 32000, cutoff: min(lp, 15500)) }
             rate = 32000
         }

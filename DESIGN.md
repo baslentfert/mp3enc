@@ -17,12 +17,12 @@ decoder errors, alignment (must be lag 0 thanks to the LAME tag), length, SNR.
 
 ## 0. Scope
 
-- **Low CBR rates are encoded at 32 kHz** (like LAME): when the CBR lowpass (after lp_scale) is
-  ≤ 15.5 kHz — stereo ≤ 96 kbps, mono ≤ 48 kbps — 44.1/48 kHz input is first resampled to 32 kHz
-  (polyphase windowed sinc, Kaiser β 8, 64 taps, cutoff min(lowpass, 15.5 kHz), centred kernel so
-  no delay is added). Holdout PEAQ: 64 kbps −2.80 → −2.61, 80 kbps −2.46 → −2.19, 96 kbps
-  −2.00 → −1.67 (LAME −2.59 / −2.30 / −1.68). It also scores higher at 112/128 kbps (−1.18 / −0.80)
-  but limits the bandwidth to ~15.7 kHz, so it is not used there by default.
+- **Low rates are encoded at 32 kHz** (like LAME): when the lowpass (after lp_scale) is
+  ≤ resample_lp = 17.5 kHz — CBR stereo ≤ 128 kbps, mono ≤ 64 kbps, VBR V5–V9 — 44.1/48 kHz input
+  is first resampled to 32 kHz (polyphase windowed sinc, Kaiser β 8, 64 taps, cutoff
+  min(lowpass, 15.5 kHz), centred kernel so no delay is added). Holdout PEAQ: 64 kbps −2.80 → −2.61,
+  96 kbps −2.00 → −1.67, 128 kbps −1.09 → −0.80, V5 −1.60 → −1.22 (LAME −2.59 / −1.68 / −0.98 / −1.31).
+  Costs bandwidth (~15.5 kHz) but wins on every measured clip set.
 - Input: WAV (PCM 8/16/24/32-bit int, 32/64-bit float, WAVE_FORMAT_EXTENSIBLE),
   1–2 channels (more → error). Whole file is loaded into memory as Float/f32
   scaled to **±32768** (i.e. int16 units). **The polyphase filterbank input is divided by
@@ -164,7 +164,8 @@ per-line energy `athLine(f) = 10^((ath_dB(f) + ATH_OFFSET_DB)/10)`, ATH_OFFSET_D
 `ath_b = W_b · min over band lines of athLine`.
 
 Allowed noise: `xmin_b = max(thr_b, ath_b) · 10^(Q_DB/10)`.
-Q_DB: VBR `−13 + 1.5·V` *(tuned: V2 ≈ LAME V2 bitrate on real audio)*; CBR 0.
+Q_DB: VBR per-level table V0…V9 = −15.5, −12.2, −8.9, −5.6, −2.3, −0.5, 2.0, 3.4, 5.2, 9.8
+*(calibrated so each level ≈ the LAME level's bitrate on the holdout set; V5–V9 run at 32 kHz)*; CBR 0.
 
 ## 6. Stereo (per frame, stereo input, `-m j`)
 

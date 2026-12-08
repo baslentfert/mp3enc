@@ -37,6 +37,8 @@ pub struct Tuning {
     pub tilt: f64,
     /// VBR quality offset: Q_DB = vbr_base + 3.3·V.
     pub vbr_base: f64,
+    /// Outer-loop iterations after a budget fit (0 = off).
+    pub outer_iter: f64,
 }
 
 impl Default for Tuning {
@@ -61,6 +63,7 @@ impl Default for Tuning {
             lp_scale: 1.024,
             tilt: 0.95,
             vbr_base: -15.5,
+            outer_iter: 8.0,
         }
     }
 }
@@ -91,6 +94,7 @@ impl Tuning {
                 "lp_scale" => t.lp_scale = x,
                 "tilt" => t.tilt = x,
                 "vbr_base" => t.vbr_base = x,
+                "outer_iter" => t.outer_iter = x,
                 other => panic!("MP3_TUNE: unknown parameter {other}"),
             }
         }

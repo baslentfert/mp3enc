@@ -196,6 +196,68 @@ struct Quantizer {
         while evaluate(&gc) == nil && gc.globalGain < 255 { gc.globalGain += 1 }
     }
 
+    /// Over-noise of the current quantization: Σ over bands of max(0, 10·log10(noise / xmin)) dB,
+    /// and the worst band that can still be amplified (scalefactor below its maximum).
+    private func overNoise(_ gc: GranuleChannel, xmin: [Double]) -> (Double, Int?) {
+        let isShort = gc.type == .short
+        let layout = isShort ? short : long
+        let mult = gc.scalefacScale == 0 ? 2 : 4
+        var sum = 0.0
+        var worst: (band: Int, db: Double)?
+        for b in 0..<layout.count {
+            let hasSF = isShort ? b / 3 < 12 : b < 21
+            var q = gc.globalGain - 210
+            if hasSF { q -= mult * (gc.sf[b] + (isShort ? 0 : gc.preflag * Self.pretab[b])) }
+            let n = noise(gc, layout.start[b], layout.end[b], min(max(q, Self.qMin), 45))
+            guard n != .infinity else { continue }
+            let ratio = n / max(xmin[b], 1e-30)
+            guard ratio > 1 else { continue }
+            let db = 10 * log10(ratio)
+            sum += db
+            if hasSF && gc.sf[b] < Self.sfMax(b, short: isShort) && (worst == nil || db > worst!.db) {
+                worst = (b, db)
+            }
+        }
+        return (sum, worst?.band)
+    }
+
+    /// Smallest global gain in [lo, 255] whose bits fit `maxBits` (gain 255 must fit).
+    private func searchGain(_ gc: inout GranuleChannel, from lo: Int, maxBits: Int) {
+        var probe = gc
+        probe.globalGain = lo
+        if let bits = evaluate(&probe), bits <= maxBits { gc = probe; return }
+        var lo = lo, hi = 255
+        var fitted: GranuleChannel?
+        while hi - lo > 1 {
+            let mid = (lo + hi) / 2
+            probe.globalGain = mid
+            if let bits = evaluate(&probe), bits <= maxBits { hi = mid; fitted = probe } else { lo = mid }
+        }
+        if fitted == nil { probe.globalGain = 255; evaluate(&probe); fitted = probe }
+        gc = fitted!
+    }
+
+    /// Outer loop (as in ISO/LAME), DESIGN.md §7: after a budget fit, amplify the band furthest
+    /// above its allowed noise by one scalefactor step, refit the gain to the budget, and keep
+    /// the variant with the least total over-noise.
+    func outerLoop(_ gc: inout GranuleChannel, xmin: [Double], maxBits: Int) {
+        var (bestOver, worst) = overNoise(gc, xmin: xmin)
+        var best = gc, cur = gc
+        for _ in 0..<Tuning.outerIterations {
+            guard let s = worst, bestOver > 0 else { break }
+            cur.sf[s] += 1
+            var probe = cur
+            probe.globalGain = 255
+            guard let bits = evaluate(&probe), bits <= maxBits else { break }
+            searchGain(&cur, from: cur.globalGain, maxBits: maxBits)
+            let (over, w) = overNoise(cur, xmin: xmin)
+            worst = w
+            if over < bestOver { bestOver = over; best = cur }
+        }
+        gc = best
+        evaluate(&gc)
+    }
+
     /// Moves only the global gain so the granule fits `maxBits` (coarser) or uses up to
     /// `fillTarget` bits (finer). Scalefactors stay fixed so noise shaping is preserved.
     func fit(_ gc: inout GranuleChannel, maxBits: Int, fillTarget: Int) {

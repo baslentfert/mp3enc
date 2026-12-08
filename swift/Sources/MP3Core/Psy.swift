@@ -211,6 +211,8 @@ public enum Tuning {
     static let lowpassScale = 1.024
     /// Allowed-noise tilt, dB per bark relative to bark 10.
     static let tiltDBPerBark = 0.95
+    /// Outer-loop iterations after a budget fit (DESIGN.md §7).
+    static let outerIterations = 8
     static let vbrBaseDB = -15.5
     static let vbrStepDB = 3.3
     static func vbrQualityDB(_ v: Int) -> Double { vbrBaseDB + vbrStepDB * Double(v) }

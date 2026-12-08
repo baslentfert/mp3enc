@@ -209,6 +209,14 @@ bits = part2 (scalefactors) + part3 (Huffman). Hard limit: part2_3_length ≤ 40
   `fillTarget = b_i + over/nch` (≤ 4095), and its maxBits is `max(budget, fillTarget)`. Then `resvBits += meanGr − actualBitsUsed`.
 - The frame's total must satisfy `ceil(bits/8) ≤ R + S_k` (guaranteed by the above; assert).
 
+**Outer loop** (as in ISO/LAME, OUTER_ITER = 8): whenever the budget forced the gain above the
+ideal one (CBR: ideal bits > budget; VBR: fit changed the gain), repeat: measure the real noise of
+every band, over-noise = Σ max(0, 10·log10(noise/xmin)) dB; give the worst band whose scalefactor
+is below its maximum one more scalefactor step; refit the gain (smallest gain ≥ current that fits;
+stop if even gain 255 does not fit). Keep the variant with the least over-noise. Holdout ODG:
+CBR 128 −1.153 → −1.085, CBR 96 −2.061 → −1.998; saturates around 8 iterations. Retuning the
+other parameters with the loop on did not help the holdout.
+
 **VBR**: per granule/channel use ideal; `maxBits = min(4095, 8·(S_320 + R)/(2·nch))`.
 After both granules, pick the smallest bitrate index (1..14) with `ceil(bits/8) ≤ R + S_k`
 (padding = 0 in VBR). R afterwards = `min(511, R + S_k − ceil(bits/8))`.

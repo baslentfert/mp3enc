@@ -58,18 +58,22 @@ python3 tools/preecho.py out/…/castanets_mono_*.mp3
 geen ffmpeg/mpg123-meldingen. SNR is alleen een grove maat: een psychoakoestische encoder
 laat bewust ruis toe waar je die niet hoort.
 
-### Resultaten Swift vs LAME 3.100 (SNR in dB, hoger = minder ruis)
+### Resultaten vs LAME 3.100
 
-| clip | Swift | LAME |
+PEAQ (GstPEAQ, ODG: 0 = onhoorbaar … −4 = zeer storend) op 16 EBU SQAM-fragmenten die niet
+voor het afstemmen zijn gebruikt. Swift en Rust geven (vrijwel) identieke uitvoer.
+
+| modus | deze encoder | LAME |
 |---|---|---|
-| hoorngeschal, CBR 128 | 32.0 | 25.7 |
-| spraak, CBR 128 | 24.2 | 25.6 |
-| hoorngeschal, V2 | 41.7 @ 155 kbps | 42.9 @ 124 kbps |
-| spraak, V2 | 30.6 @ 116 kbps | 31.2 @ 100 kbps |
-| castagnetten V2, pre-echo (lager = beter) | −52.5 dB @ 34 kbps | −60.1 dB @ 47 kbps |
-| castagnetten CBR 128, pre-echo | −44.8 dB | −52.7 dB |
+| CBR 128 kbps | −1.09 | −0.98 |
+| CBR 96 kbps | −2.00 | −1.68 |
+| VBR V0 | −0.09 @ 224 kbps | +0.01 @ 224 kbps |
+| VBR V2 | −0.20 @ 168 kbps | −0.12 @ 162 kbps |
+| VBR V5 | −1.60 @ 101 kbps | −1.31 @ 97 kbps |
 
-Snelheid (Swift, release, Apple Silicon): ±150× realtime voor stereo.
+Afstemmen: `tools/tune.py` (coördinaatzoektocht op PEAQ, met aparte testset), `tools/peaq_score.py`.
+
+Snelheid (release, Apple Silicon): Swift ±150×, Rust ±250× realtime voor stereo.
 
 ## Mappen
 

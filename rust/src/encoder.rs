@@ -267,7 +267,8 @@ pub fn encode(audio: &Audio, cfg: &Config) -> Result<Encoded, String> {
                 for (ch, q) in qs.iter_mut().enumerate() {
                     let (p, b) = &ideal[ch];
                     let p = if *b > budgets[ch] {
-                        q.fit(p, budgets[ch] as u32)
+                        let f = q.fit(p, budgets[ch] as u32);
+                        q.outer_loop(&f, budgets[ch] as u32)
                     } else if over > 0 {
                         q.fill(p, (b + over / nch as i64).min(4095) as u32)
                     } else {
@@ -291,8 +292,10 @@ pub fn encode(audio: &Audio, cfg: &Config) -> Result<Encoded, String> {
                 let layout = layouts.for_block(bt[gr]);
                 for ch in 0..nch {
                     let mut q = Quantizer::new(layout, bt[gr], &layouts.sfb_long, &xr[gr][ch], &stats[gr][ch].xmin);
-                    let p = q.ideal();
-                    let p = q.fit(&p, max_bits);
+                    let ideal = q.ideal();
+                    let p = q.fit(&ideal, max_bits);
+                    // Outer loop only when the budget forced a coarser gain than the ideal.
+                    let p = if p.gg != ideal.gg { q.outer_loop(&p, max_bits) } else { p };
                     coded[gr].push(q.finish(&p));
                 }
             }

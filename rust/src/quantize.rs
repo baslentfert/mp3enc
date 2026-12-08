@@ -346,6 +346,57 @@ impl<'a> Quantizer<'a> {
         self.search_gg(p, p.gg, 255, max_bits)
     }
 
+    /// Over-noise of a quantization: Σ over bands of max(0, 10·log10(noise / xmin)) in dB,
+    /// and the index of the worst band that can still be amplified (sf below its maximum).
+    fn over_noise(&mut self, p: &Params) -> (f64, Option<usize>) {
+        let mut sum = 0.0;
+        let mut worst: Option<(usize, f64)> = None;
+        for (i, b) in self.layout.bands.iter().enumerate() {
+            let q = p.q(b).clamp(Q_TABLE_MIN, Q_HI);
+            let Some(noise) = self.band_noise(b, q) else { continue };
+            let ratio = noise / self.xmin[i].max(1e-30);
+            if ratio <= 1.0 {
+                continue;
+            }
+            let db = 10.0 * ratio.log10();
+            sum += db;
+            if let Some(s) = b.sf {
+                if p.sf[s] < b.sfmax && worst.map_or(true, |(_, w)| db > w) {
+                    worst = Some((s, db));
+                }
+            }
+        }
+        (sum, worst.map(|(s, _)| s))
+    }
+
+    /// Outer loop (as in ISO/LAME): after the budget fit, amplify the band furthest above its
+    /// allowed noise by one scalefactor step, refit the global gain to the budget, and keep the
+    /// variant with the least total over-noise. `p` must already fit `max_bits`.
+    pub fn outer_loop(&mut self, p: &Params, max_bits: u32) -> Params {
+        let iters = crate::tuning::get().outer_iter as usize;
+        let mut best = p.clone();
+        let (mut best_over, mut worst) = self.over_noise(p);
+        let mut cur = p.clone();
+        for _ in 0..iters {
+            let Some(s) = worst else { break };
+            if best_over <= 0.0 {
+                break;
+            }
+            cur.sf[s] += 1;
+            if !self.feasible(&{ let mut t = cur.clone(); t.gg = 255; t }, max_bits) {
+                break;
+            }
+            cur = self.search_gg(&cur, cur.gg, 255, max_bits);
+            let (over, w) = self.over_noise(&cur);
+            worst = w;
+            if over < best_over {
+                best_over = over;
+                best = cur.clone();
+            }
+        }
+        best
+    }
+
     /// Lower the global gain (sf fixed) to use up to `target` bits.
     pub fn fill(&mut self, p: &Params, target: u32) -> Params {
         if !self.feasible(p, target) {

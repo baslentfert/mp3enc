@@ -256,6 +256,9 @@ public final class MP3Encoder {
                         let fill = over > 0 ? min(4095, ideal[ch] + over / nch) : 0
                         let idealGG = gcs[gr][ch].globalGain
                         quant.fit(&gcs[gr][ch], maxBits: min(4095, max(budget, fill)), fillTarget: fill)
+                        if ideal[ch] > budget {
+                            quant.outerLoop(&gcs[gr][ch], xmin: xmin[gr][ch], maxBits: min(4095, budget))
+                        }
                         if let d = ProcessInfo.processInfo.environment["MP3_DBG_FRAME"], Int(d) == f {
                             FileHandle.standardError.write("RC gr\(gr) ch\(ch) resv=\(resvBits) need=\(need) grant=\(grant) over=\(over) ideal_gg=\(idealGG) ideal_bits=\(ideal[ch]) budget=\(budget) final_gg=\(gcs[gr][ch].globalGain) bits=\(gcs[gr][ch].bits) sf=\(Array(gcs[gr][ch].sf[0..<21]))\n".data(using: .utf8)!)
                         }
@@ -271,7 +274,11 @@ public final class MP3Encoder {
                     for ch in 0..<nch {
                         gcs[gr][ch].type = types[gr]
                         quant.ideal(xr[gr][ch], xmin: xmin[gr][ch], gc: &gcs[gr][ch])
+                        let idealGain = gcs[gr][ch].globalGain
                         quant.fit(&gcs[gr][ch], maxBits: maxBits, fillTarget: 0)
+                        if gcs[gr][ch].globalGain != idealGain {
+                            quant.outerLoop(&gcs[gr][ch], xmin: xmin[gr][ch], maxBits: maxBits)
+                        }
                         total += gcs[gr][ch].bits
                     }
                 }

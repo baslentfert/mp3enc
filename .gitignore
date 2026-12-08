@@ -1,0 +1,8 @@
+.build/
+swift/.build/
+swift/.swiftpm/
+rust/target/
+out/
+testdata/
+__pycache__/
+.DS_Store

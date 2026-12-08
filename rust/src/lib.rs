@@ -1,0 +1,15 @@
+//! MPEG-1 Layer III (MP3) encoder, following `DESIGN.md`.
+
+pub mod bands;
+pub mod bitstream;
+pub mod blockswitch;
+pub mod encoder;
+pub mod filterbank;
+pub mod huffman;
+pub mod mdct;
+pub mod psy;
+pub mod quantize;
+pub mod reservoir;
+pub mod tables;
+pub mod wav;
+pub mod xing;

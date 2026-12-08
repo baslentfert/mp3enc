@@ -56,7 +56,10 @@ pub struct Encoded {
 
 /// VBR quality offset Q_DB per V level, calibrated so each level's average bitrate on the SQAM
 /// holdout matches LAME's (V5..V9 are encoded at 32 kHz). `tuning.vbr_base` shifts all levels.
-pub const VBR_Q_DB: [f64; 10] = [-15.5, -12.2, -8.9, -5.6, -2.3, -0.5, 2.0, 3.4, 5.2, 9.8];
+/// VBR ATH offset relative to `ath` per level: lower at V0–V2, where it gained 0.04–0.08 ODG at
+/// equal bitrate (VBR_Q_DB raised to compensate); V3+ measured worse with it.
+pub const VBR_ATH_DELTA: [f64; 10] = [-20.0, -12.0, -12.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+pub const VBR_Q_DB: [f64; 10] = [-9.65, -8.32, -5.37, -5.6, -2.3, -0.5, 2.0, 3.4, 5.2, 9.8];
 /// Q_DB when the level is coded as MPEG-2 LSF (DESIGN §12); V7..V9 calibrated to LAME's bitrates.
 pub const VBR_Q_DB_LSF: [f64; 10] = [-15.5, -12.2, -8.9, -5.6, -2.3, -0.5, -2.18, -0.94, 0.63, 0.54];
 
@@ -258,12 +261,11 @@ fn encode_at(audio: &Audio, cfg: &Config) -> Result<Encoded, String> {
         RateMode::Vbr(v) if lsf => VBR_Q_DB_LSF[v as usize] + crate::tuning::get().vbr_base + 15.5 + crate::tuning::get().lsf_q,
         RateMode::Vbr(v) => VBR_Q_DB[v as usize] + crate::tuning::get().vbr_base + 15.5,
     };
-    // CBR: the ATH drops at high rates (spare bits go to quiet high bands). VBR keeps the
-    // base ATH: there the extra bits must be paid for with more noise everywhere, which
-    // measured worse (V2–V4 −0.3…−1.2 ODG at LAME's bitrates).
+    // CBR: the ATH drops at high rates (spare bits go to quiet passages and bands). VBR: a
+    // per-level offset (the bits are paid for by a higher Q_DB, which only pays off at V0–V2).
     let ath = match cfg.rate {
         RateMode::Cbr(kbps) => crate::tuning::get().ath_at(kbps as f64 / nch as f64),
-        RateMode::Vbr(_) => crate::tuning::get().ath,
+        RateMode::Vbr(v) => crate::tuning::get().ath + VBR_ATH_DELTA[v as usize],
     };
     let psy = Psy::new(&layouts, q_db, ath);
 

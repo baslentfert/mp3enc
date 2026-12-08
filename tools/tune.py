@@ -12,7 +12,7 @@ import argparse, json, os, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ENC = os.path.join(ROOT, "rust", "target", "release", "mp3enc-rust")
+ENC = os.environ.get("ENC", os.path.join(ROOT, "rust", "target", "release", "mp3enc-rust"))
 PEAQ_DIR = os.path.join(ROOT, "third_party", "peaq-bin")
 OUT = os.path.join(ROOT, "out", "tune")
 
@@ -43,6 +43,9 @@ INT_PARAMS = {"ton_ext", "tail_slack"}
 
 
 FIXED = ""
+# VBR rates ("V2"): ODG penalty per kbps above the starting bitrate. Only increases count:
+# rewarding savings let the search trade quality for size.
+BITPEN = 0.006
 
 
 def spec(p):
@@ -70,12 +73,14 @@ class Evaluator:
         mp3 = os.path.join(self.tmp, f"{tag}.mp3")
         dec = os.path.join(self.tmp, f"{tag}.wav")
         env = dict(os.environ, MP3_TUNE=spec(params))
-        subprocess.run([ENC, "-q", "-b", str(rate), item, mp3], check=True, env=env)
+        opt = ["-V", rate[1:]] if str(rate).startswith("V") else ["-b", str(rate)]
+        subprocess.run([ENC, "-q", *opt, item, mp3], check=True, env=env)
+        kbps = os.path.getsize(mp3) * 8 / 20 / 1000
         to48k(mp3, dec)
         out = subprocess.run([os.path.join(PEAQ_DIR, "peaq"), self.refs[item], dec], capture_output=True,
                              text=True, env=dict(os.environ, GST_PLUGIN_PATH=PEAQ_DIR)).stdout
         os.remove(mp3); os.remove(dec)
-        return float(next(l for l in out.splitlines() if l.startswith("Objective Difference Grade")).split(":")[1])
+        return float(next(l for l in out.splitlines() if l.startswith("Objective Difference Grade")).split(":")[1]), kbps
 
     def score(self, params):
         jobs = []
@@ -84,9 +89,18 @@ class Evaluator:
                 self.counter += 1
                 jobs.append((item, rate, params, f"j{self.counter}"))
         with ThreadPoolExecutor(os.cpu_count()) as ex:
-            odgs = list(ex.map(self.one, jobs))
+            res = list(ex.map(self.one, jobs))
+        odgs = [r[0] for r in res]
         worst = sorted(odgs)[:max(1, len(odgs) // 4)]
-        return sum(odgs) / len(odgs) + 0.5 * sum(worst) / len(worst), odgs
+        j = sum(odgs) / len(odgs) + 0.5 * sum(worst) / len(worst)
+        vbr = [r[1] for r, job in zip(res, jobs) if str(job[1]).startswith("V")]
+        if vbr:
+            kbps = sum(vbr) / len(vbr)
+            if not hasattr(self, "base_kbps"):
+                self.base_kbps = kbps
+            j -= 1.5 * BITPEN * max(0.0, kbps - self.base_kbps) * len(vbr) / len(jobs)  # J ≈ 1.5 × mean ODG
+            print(f"    kbps {kbps:.1f} (start {self.base_kbps:.1f})", flush=True)
+        return j, odgs
 
 
 def clamp(name, v):
@@ -107,7 +121,7 @@ def main():
     a = ap.parse_args()
     files = a.files
     holdout = [h for h in a.holdout.split(",") if h]
-    rates = [int(r) for r in a.rates.split(",")]
+    rates = [r if r.startswith("V") else int(r) for r in a.rates.split(",")]
     global FIXED
     FIXED = a.fixed
     names = [n for n in a.params.split(",") if n] or list(PARAMS)

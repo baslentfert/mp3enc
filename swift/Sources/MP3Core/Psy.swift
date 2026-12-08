@@ -226,7 +226,9 @@ public enum Tuning {
     static let resampleLowpass = 17500.0
     /// VBR quality offset per V level, calibrated so each level's bitrate on the SQAM holdout
     /// matches LAME's (V5…V9 are encoded at 32 kHz).
-    static let vbrQualityTable = [-15.5, -12.2, -8.9, -5.6, -2.3, -0.5, 2.0, 3.4, 5.2, 9.8]
+    /// VBR ATH offset relative to athOffsetDB per level (lower at V0–V2; DESIGN.md §5).
+    static let vbrAthDelta = [-20.0, -12.0, -12.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    static let vbrQualityTable = [-9.65, -8.32, -5.37, -5.6, -2.3, -0.5, 2.0, 3.4, 5.2, 9.8]
     static func vbrQualityDB(_ v: Int) -> Double { vbrQualityTable[min(max(v, 0), 9)] }
     /// VBR quality offset when the level is coded as MPEG-2 LSF (DESIGN.md §12); V6…V9 calibrated
     /// to LAME's bitrates, V0…V5 (only when forced) copies of the MPEG-1 values.

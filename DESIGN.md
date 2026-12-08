@@ -166,13 +166,15 @@ Absolute threshold (f in kHz, f ≥ 0.02):
 per-line energy `athLine(f) = 10^((ath_dB(f) + ATH_OFFSET_DB)/10)`, ATH_OFFSET_DB *(tuned)*: VBR −106; CBR depends on kbps per coded channel k:
 −106 for k ≤ 48, −160 for k ≥ 64, linear in between. At high CBR rates the ATH zeroed quiet
 high bands that PEAQ (and the ear, near the bandwidth edge) misses; −160 gained 0.2–0.3 ODG at
-160–256 kbps (192: −0.33 → −0.12). VBR measured much worse with it (the bits must then be paid
-for by raising Q_DB everywhere: V2 −0.20 → −0.46 at equal bitrate), so VBR keeps −106
+160–256 kbps (192: −0.33 → −0.12). VBR uses −106 plus a per-level delta
+V0 −20, V1 −12, V2 −12, V3+ 0 dB; at equal bitrate (Q_DB raised to pay for it) this gained
+V0 +0.08, V1 +0.05, V2 +0.04 ODG on both train and holdout, while V3/V4 got much worse
+(V4 −0.84 → −1.24 at −118)
 (spectrum in full-scale = 1.0 units; −100.3 would map 96 dB SPL to a full-scale sine, −110 is ~10 dB safer).
 `ath_b = W_b · min over band lines of athLine`.
 
 Allowed noise: `xmin_b = max(thr_b, ath_b) · 10^(Q_DB/10)`.
-Q_DB: VBR per-level table V0…V9 = −15.5, −12.2, −8.9, −5.6, −2.3, −0.5, 2.0, 3.4, 5.2, 9.8
+Q_DB: VBR per-level table V0…V9 = −9.65, −8.32, −5.37, −5.6, −2.3, −0.5, 2.0, 3.4, 5.2, 9.8
 *(calibrated so each level ≈ the LAME level's bitrate on the holdout set; V5 runs at 32 kHz)*; CBR 0.
 Levels coded as MPEG-2 LSF use their own table (§12).
 

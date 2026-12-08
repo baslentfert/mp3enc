@@ -228,4 +228,12 @@ public enum Tuning {
     /// matches LAME's (V5…V9 are encoded at 32 kHz).
     static let vbrQualityTable = [-15.5, -12.2, -8.9, -5.6, -2.3, -0.5, 2.0, 3.4, 5.2, 9.8]
     static func vbrQualityDB(_ v: Int) -> Double { vbrQualityTable[min(max(v, 0), 9)] }
+    /// VBR quality offset when the level is coded as MPEG-2 LSF (DESIGN.md §12); V6…V9 calibrated
+    /// to LAME's bitrates, V0…V5 (only when forced) copies of the MPEG-1 values.
+    static let vbrQualityTableLSF = [-15.5, -12.2, -8.9, -5.6, -2.3, -0.5, -2.18, -0.94, 0.63, 0.54]
+    static func vbrQualityDBLSF(_ v: Int) -> Double { vbrQualityTableLSF[min(max(v, 0), 9)] }
+    /// CBR encodes as MPEG-2 LSF up to this many kbps per channel (0 disables).
+    static let lsfKbps = 40.0
+    /// VBR encodes as MPEG-2 LSF from this V level up (10 disables).
+    static let lsfVBR = 6.0
 }

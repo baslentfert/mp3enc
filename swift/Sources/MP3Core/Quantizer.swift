@@ -35,11 +35,14 @@ struct Quantizer {
     let long: BandLayout
     let short: BandLayout
     let sfbLong: [Int]
+    /// MPEG-2 LSF: scalefactors coded with the 9-bit scalefac_compress (DESIGN.md §12).
+    let lsf: Bool
 
-    init(long: BandLayout, short: BandLayout, sfbLong: [Int]) {
+    init(long: BandLayout, short: BandLayout, sfbLong: [Int], lsf: Bool = false) {
         self.long = long
         self.short = short
         self.sfbLong = sfbLong
+        self.lsf = lsf
     }
 
     // MARK: band helpers
@@ -145,11 +148,93 @@ struct Quantizer {
         return best.bits
     }
 
+    // MARK: MPEG-2 LSF scalefactors
+
+    /// LSF scalefactor partitions (scalefactor slots per slen group), ISO 13818-3 Table B.6
+    /// without intensity stereo: `[table][long = 0 | short = 1]`.
+    static let lsfNr: [[[Int]]] = [
+        [[6, 5, 5, 5], [9, 9, 9, 9]],
+        [[6, 5, 7, 3], [9, 9, 12, 6]],
+        [[11, 10, 0, 0], [18, 18, 0, 0]],
+    ]
+    /// Largest slen per partition that each LSF table can signal.
+    static let lsfMaxSlen = [[4, 4, 3, 3], [4, 4, 3, 0], [3, 2, 0, 0]]
+
+    /// Decodes an LSF scalefac_compress (0..511, no intensity stereo) into
+    /// (slen per partition, slots per partition, preflag).
+    static func lsfSlen(_ c: Int, short: Bool) -> (slen: [Int], nr: [Int], preflag: Bool) {
+        let t: Int, slen: [Int]
+        if c < 400 {
+            t = 0; slen = [(c >> 4) / 5, (c >> 4) % 5, (c & 15) >> 2, c & 3]
+        } else if c < 500 {
+            let c = c - 400
+            t = 1; slen = [(c >> 2) / 5, (c >> 2) % 5, c & 3, 0]
+        } else {
+            let c = c - 500
+            t = 2; slen = [c / 3, c % 3, 0, 0]
+        }
+        return (slen, lsfNr[t][short ? 1 : 0], t == 2)
+    }
+
+    /// Cheapest LSF scalefactor encoding for the canonical scalefactors (preflag not applied).
+    /// Table 2 (which implies preflag) is only tried for long blocks, with pretab subtracted.
+    static func lsfCompress(_ sf: [Int], short: Bool) -> (c: Int, bits: Int, preflag: Bool) {
+        func need(_ v: Int) -> Int { v <= 0 ? 0 : Int.bitWidth - v.leadingZeroBitCount }
+        var best: (c: Int, bits: Int, preflag: Bool)?
+        for t in 0..<3 {
+            if t == 2 && short { continue }
+            var v = sf
+            if t == 2 {
+                if (11..<21).contains(where: { v[$0] < pretab[$0] }) { continue }
+                for b in 11..<21 { v[b] -= pretab[b] }
+            }
+            let nr = lsfNr[t][short ? 1 : 0]
+            var slen = [0, 0, 0, 0]
+            var slot = 0, ok = true
+            for i in 0..<4 {
+                var m = 0
+                for k in slot..<slot + nr[i] { m = max(m, v[k]) }
+                slot += nr[i]
+                slen[i] = need(m)
+                if slen[i] > lsfMaxSlen[t][i] { ok = false }
+            }
+            if !ok { continue }
+            let bits = (0..<4).reduce(0) { $0 + nr[$1] * slen[$1] }
+            let c: Int
+            switch t {
+            case 0: c = ((slen[0] * 5 + slen[1]) << 4) + (slen[2] << 2) + slen[3]
+            case 1: c = 400 + ((slen[0] * 5 + slen[1]) << 2) + slen[2]
+            default: c = 500 + slen[0] * 3 + slen[1]
+            }
+            if best == nil || bits < best!.bits { best = (c, bits, t == 2) }
+        }
+        guard let best else { preconditionFailure("scalefactors exceed their limits") }
+        return best
+    }
+
+    /// LSF: picks scalefac_compress and returns the part2 bit count (canonical scalefactors).
+    static func part2LSF(_ gc: inout GranuleChannel) -> Int {
+        let r = lsfCompress(gc.sf, short: gc.type == .short)
+        gc.scalefacCompress = r.c
+        return r.bits
+    }
+
+    /// LSF, once the granule is final: if table 2 is the cheapest encoding, signal preflag
+    /// through it (scalefactors minus pretab, same step sizes, same bits).
+    static func applyLSFPreflag(_ gc: inout GranuleChannel) {
+        let r = lsfCompress(gc.sf, short: gc.type == .short)
+        precondition(gc.preflag == 0 && r.c == gc.scalefacCompress && r.bits == gc.part2Bits)
+        if r.preflag {
+            for b in 11..<21 { gc.sf[b] -= pretab[b] }
+            gc.preflag = 1
+        }
+    }
+
     /// Quantize + count. Returns total bits, or nil if a value overflowed.
     @discardableResult
     func evaluate(_ gc: inout GranuleChannel) -> Int? {
         guard quantize(&gc) else { return nil }
-        gc.part2Bits = Self.part2(&gc)
+        gc.part2Bits = lsf ? Self.part2LSF(&gc) : Self.part2(&gc)
         gc.huff = Huffman.analyze(gc.ix, type: gc.type, sfbLong: sfbLong)
         return gc.bits
     }
@@ -189,7 +274,8 @@ struct Quantizer {
             gc.sf[b] = min(max((need + mult - 1) / mult, 0), Self.sfMax(b, short: isShort))
             if need <= 0 { gc.sf[b] = 0 }
         }
-        if !isShort && (11..<21).allSatisfy({ gc.sf[$0] >= Self.pretab[$0] }) {
+        // MPEG-1 only; LSF chooses preflag when encoding the scalefactors (applyLSFPreflag).
+        if !isShort && !lsf && (11..<21).allSatisfy({ gc.sf[$0] >= Self.pretab[$0] }) {
             for b in 11..<21 { gc.sf[b] -= Self.pretab[b] }
             gc.preflag = 1
         }

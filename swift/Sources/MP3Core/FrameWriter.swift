@@ -1,11 +1,17 @@
 /// Assembles frames: header, side info, and main data placed through the bit reservoir
 /// (DESIGN.md §8). The whole stream is kept in memory.
 struct FrameWriter {
+    /// Largest main_data_begin: 9 bits (MPEG-1), 8 bits (MPEG-2 LSF).
     static let maxReservoir = 511
+    static let maxReservoirLSF = 255
 
     let sampleRate: Int
     let nch: Int
     let modeBits: Int
+    /// MPEG-2 LSF (16 / 22.05 / 24 kHz): one granule per frame, no scfsi, 9-bit scalefac_compress.
+    let lsf: Bool
+    let srIndex: Int
+    let maxResv: Int
     private(set) var output: [UInt8] = []
     /// Byte offsets of the audio frames (excluding the tag frame).
     private(set) var frameOffsets: [Int] = []
@@ -15,6 +21,9 @@ struct FrameWriter {
     init(sampleRate: Int, channels: Int, mode: EncoderConfig.Mode) {
         self.sampleRate = sampleRate
         nch = channels
+        srIndex = MP3Encoder.sampleRates.firstIndex(of: sampleRate)!
+        lsf = srIndex >= 3
+        maxResv = lsf ? Self.maxReservoirLSF : Self.maxReservoir
         switch mode {
         case .mono: modeBits = 3
         case .jointStereo: modeBits = channels == 2 ? 1 : 3
@@ -22,17 +31,17 @@ struct FrameWriter {
         }
     }
 
-    var sideInfoBytes: Int { nch == 1 ? 17 : 32 }
+    var sideInfoBytes: Int { MP3Encoder.sideInfoBytes(nch: nch, lsf: lsf) }
+    var bitrates: [Int] { MP3Encoder.bitrateTable(lsf: lsf) }
     var reservoirBytes: Int { free.count }
 
     private func header(_ w: inout BitWriter, bitrateIndex: Int, padding: Int, modeExtension: Int) {
-        let srIndex = [44100, 48000, 32000].firstIndex(of: sampleRate)!
         w.write(0xFFF, 12)
-        w.write(1, 1)           // MPEG-1
+        w.write(lsf ? 0 : 1, 1) // ID: 1 = MPEG-1, 0 = MPEG-2 LSF
         w.write(1, 2)           // Layer III
         w.write(1, 1)           // no CRC
         w.write(bitrateIndex, 4)
-        w.write(srIndex, 2)
+        w.write(srIndex % 3, 2)
         w.write(padding, 1)
         w.write(0, 1)           // private
         w.write(modeBits, 2)
@@ -46,23 +55,31 @@ struct FrameWriter {
     mutating func writeEmptyFrame(bitrateIndex: Int) {
         var w = BitWriter()
         header(&w, bitrateIndex: bitrateIndex, padding: 0, modeExtension: 0)
-        let size = 144000 * MP3Encoder.bitrates[bitrateIndex] / sampleRate
+        let size = MP3Encoder.frameBytes(kbps: bitrates[bitrateIndex], sampleRate: sampleRate, padding: 0, lsf: lsf)
         output += w.bytes
         output += [UInt8](repeating: 0, count: size - 4)
     }
 
-    mutating func writeFrame(bitrateIndex: Int, padding: Int, srIndex: Int, modeExtension: Int,
+    mutating func writeFrame(bitrateIndex: Int, padding: Int, modeExtension: Int,
                              granules: [[GranuleChannel]], scfsi: [[Bool]], sfbLong: [Int]) {
         // Main data.
         var main = BitWriter(capacity: 2048)
-        for gr in 0..<2 {
+        for gr in 0..<granules.count {
             for ch in 0..<nch {
                 let gc = granules[gr][ch]
                 let before = main.bitCount
-                let s1 = Quantizer.slen1[gc.scalefacCompress], s2 = Quantizer.slen2[gc.scalefacCompress]
-                if gc.type == .short {
+                if lsf {
+                    // Slots in order, partition i in slen[i] bits (ISO 13818-3 2.4.3.2).
+                    let (slen, nr, _) = Quantizer.lsfSlen(gc.scalefacCompress, short: gc.type == .short)
+                    var slot = 0
+                    for i in 0..<4 {
+                        for _ in 0..<nr[i] { main.write(gc.sf[slot], slen[i]); slot += 1 }
+                    }
+                } else if gc.type == .short {
+                    let s1 = Quantizer.slen1[gc.scalefacCompress], s2 = Quantizer.slen2[gc.scalefacCompress]
                     for i in 0..<36 { main.write(gc.sf[i], i / 3 < 6 ? s1 : s2) }
                 } else {
+                    let s1 = Quantizer.slen1[gc.scalefacCompress], s2 = Quantizer.slen2[gc.scalefacCompress]
                     let groups = [0..<6, 6..<11, 11..<16, 16..<21]
                     for (g, r) in groups.enumerated() where !(gr == 1 && scfsi[ch][g]) {
                         for b in r { main.write(gc.sf[b], b < 11 ? s1 : s2) }
@@ -77,23 +94,28 @@ struct FrameWriter {
         let data = main.bytes
 
         // Header + side info.
-        let frameBytes = 144000 * MP3Encoder.bitrates[bitrateIndex] / sampleRate + padding
+        let frameBytes = MP3Encoder.frameBytes(kbps: bitrates[bitrateIndex], sampleRate: sampleRate, padding: padding, lsf: lsf)
         let slot = frameBytes - 4 - sideInfoBytes
         let begin = free.count
         precondition(data.count <= begin + slot, "reservoir overflow: \(data.count) > \(begin) + \(slot)")
 
         var w = BitWriter(capacity: 40)
         header(&w, bitrateIndex: bitrateIndex, padding: padding, modeExtension: modeExtension)
-        w.write(begin, 9)
-        w.write(0, nch == 1 ? 5 : 3)
-        for ch in 0..<nch { for g in 0..<4 { w.write(scfsi[ch][g] ? 1 : 0, 1) } }
-        for gr in 0..<2 {
+        if lsf {
+            w.write(begin, 8)
+            w.write(0, nch == 1 ? 1 : 2)
+        } else {
+            w.write(begin, 9)
+            w.write(0, nch == 1 ? 5 : 3)
+            for ch in 0..<nch { for g in 0..<4 { w.write(scfsi[ch][g] ? 1 : 0, 1) } }
+        }
+        for gr in 0..<granules.count {
             for ch in 0..<nch {
                 let gc = granules[gr][ch]
                 w.write(gc.bits, 12)
                 w.write(gc.huff.bigValues, 9)
                 w.write(gc.globalGain, 8)
-                w.write(gc.scalefacCompress, 4)
+                w.write(gc.scalefacCompress, lsf ? 9 : 4)
                 if gc.type != .normal {
                     w.write(1, 1)
                     w.write(gc.type.rawValue, 2)
@@ -107,7 +129,7 @@ struct FrameWriter {
                     w.write(gc.huff.region0Count, 4)
                     w.write(gc.huff.region1Count, 3)
                 }
-                w.write(gc.preflag, 1)
+                if !lsf { w.write(gc.preflag, 1) }  // LSF: implied by scalefac_compress >= 500
                 w.write(gc.scalefacScale, 1)
                 w.write(gc.huff.count1Table, 1)
             }
@@ -131,6 +153,6 @@ struct FrameWriter {
             p = slotStart
         }
         remainingFree += Array(p..<slotStart + slot)
-        free = Array(remainingFree.suffix(Self.maxReservoir))
+        free = Array(remainingFree.suffix(maxResv))
     }
 }

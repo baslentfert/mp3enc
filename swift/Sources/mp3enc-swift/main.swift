@@ -3,12 +3,13 @@ import MP3Core
 
 func usage() -> Never {
     FileHandle.standardError.write("""
-    usage: mp3enc-swift [-b kbps | -V 0-9] [-m j|s|m] [--lowpass Hz] [--no-tag] [-q] input output.mp3|output.m4a
+    usage: mp3enc-swift [-b kbps | -V 0-9] [-m j|s|m] [--lowpass Hz] [--resample Hz] [--no-tag] [-q] input output.mp3|output.m4a
 
-      -b kbps     constant bitrate (32 … 320)
+      -b kbps     constant bitrate (8 … 320; ≤ 80 kbps codes MPEG-2 LSF at 16–24 kHz)
       -V 0-9      variable bitrate quality, 0 = best (default -V 2)
       -m j|s|m    joint stereo (default), stereo, mono
       --lowpass   lowpass frequency in Hz (default depends on bitrate/quality)
+      --resample  coded sample rate in Hz (16000 … 48000, ≤ input; default depends on bitrate)
       --no-tag    no Xing/LAME info frame (no gapless info)
       input       WAV, or anything macOS can decode (FLAC, AIFF, M4A, MP3 …)
       output      .mp3 uses this encoder; .m4a uses Apple's AAC encoder
@@ -27,6 +28,7 @@ while let a = args.popFirst() {
     case "-V": guard let v = args.popFirst().flatMap(Int.init), (0...9).contains(v) else { usage() }; config.rate = .vbr(v)
     case "-m": guard let v = args.popFirst().flatMap(EncoderConfig.Mode.init(rawValue:)) else { usage() }; config.mode = v
     case "--lowpass": guard let v = args.popFirst().flatMap(Double.init) else { usage() }; config.lowpass = v
+    case "--resample": guard let v = args.popFirst().flatMap(Int.init) else { usage() }; config.outRate = v
     case "--no-tag": config.writeTag = false
     case "-q": quiet = true
     case "-h", "--help": usage()

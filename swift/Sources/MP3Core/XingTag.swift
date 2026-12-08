@@ -1,8 +1,8 @@
 /// Xing/Info header with LAME-format extension written into the first (empty) frame (DESIGN.md §9).
 enum XingTag {
-    static func patch(_ out: inout [UInt8], frameOffsets: [Int], nch: Int, sampleRate: Int,
+    static func patch(_ out: inout [UInt8], frameOffsets: [Int], sideBytes: Int, sampleRate: Int,
                       vbrQuality: Int?, cbrKbps: Int, lowpass: Double, startPad: Int, endPad: Int) {
-        var o = 4 + (nch == 1 ? 17 : 32)
+        var o = 4 + sideBytes
         func put32(_ v: Int) {
             for s in stride(from: 24, through: 0, by: -8) { out[o] = UInt8(truncatingIfNeeded: v >> s); o += 1 }
         }
@@ -31,7 +31,7 @@ enum XingTag {
         putBytes([UInt8(vbrQuality != nil ? 32 : min(255, cbrKbps))])
         let sp = min(max(startPad, 0), 4095), ep = min(max(endPad, 0), 4095)
         putBytes([UInt8(sp >> 4), UInt8((sp & 0xF) << 4 | ep >> 8), UInt8(ep & 0xFF)])
-        let srBits: UInt8 = sampleRate == 32000 ? 0 : (sampleRate == 44100 ? 1 : 2)
+        let srBits: UInt8 = sampleRate <= 32000 ? 0 : (sampleRate == 44100 ? 1 : 2)
         putBytes([srBits << 6])
         putBytes([0, 0, 0])                        // mp3 gain, preset/surround
         put32(total)

@@ -1,7 +1,7 @@
 # MP3 encoder — shared design (Swift + Rust)
 
-Two independent implementations of the same MPEG-1 Layer III encoder (Rust also writes
-MPEG-2 LSF Layer III at 16 / 22.05 / 24 kHz, §12; the Swift port of §12 is pending):
+Two independent implementations of the same MPEG-1 Layer III encoder, which also writes
+MPEG-2 LSF Layer III at 16 / 22.05 / 24 kHz (§12):
 
 - `swift/` — Swift package, library `MP3Core` + executable `mp3enc-swift`
 - `rust/`  — Cargo crate, library + binary `mp3enc-rust`, **std only, no crates**
@@ -24,14 +24,14 @@ decoder errors, alignment (must be lag 0 thanks to the LAME tag), length, SNR.
   min(lowpass, 15.5 kHz), centred kernel so no delay is added). Holdout PEAQ: 64 kbps −2.80 → −2.61,
   96 kbps −2.00 → −1.67, 128 kbps −1.09 → −0.80, V5 −1.60 → −1.22 (LAME −2.59 / −1.68 / −0.98 / −1.31).
   Costs bandwidth (~15.5 kHz) but wins on every measured clip set.
-- **Lower rates are encoded as MPEG-2 LSF** (Rust): CBR ≤ 40 kbps per channel (stereo ≤ 80) and
+- **Lower rates are encoded as MPEG-2 LSF**: CBR ≤ 40 kbps per channel (stereo ≤ 80) and
   VBR V6–V9 are resampled to 16 / 22.05 / 24 kHz and written as MPEG-2 Layer III, see §12.
 - Input: WAV (PCM 8/16/24/32-bit int, 32/64-bit float, WAVE_FORMAT_EXTENSIBLE),
   1–2 channels (more → error). Whole file is loaded into memory as Float/f32
   scaled to **±32768** (i.e. int16 units). **The polyphase filterbank input is divided by
   32768** so the spectrum is in full-scale = 1.0 units, which is what decoders reconstruct
   (global_gain 210 ↔ amplitude 1.0). The attack detector works on the int16-unit PCM. Rates 32000/44100/48000
-  (MPEG-1) and, in Rust, 16000/22050/24000 (MPEG-2 LSF); others → clear error. (Swift may additionally decode/resample other inputs via
+  (MPEG-1) and 16000/22050/24000 (MPEG-2 LSF); others → clear error. (Swift may additionally decode/resample other inputs via
   AVFoundation — that is Swift-only extra.)
 - Output: MPEG-1 Layer III, CBR (`-b kbps`) or VBR (`-V 0..9`, default `-V 2`),
   modes joint stereo (default for stereo), stereo, mono (`-m j|s|m`).
@@ -39,8 +39,8 @@ decoder errors, alignment (must be lag 0 thanks to the LAME tag), length, SNR.
 - First frame is a Xing/Info frame with a LAME-format extension (gapless delay
   and padding) so ffmpeg trims exactly (compare.py must report `lag=+0 len +0`).
 
-CLI (both): `mp3enc-xxx [-b kbps | -V n] [-m j|s|m] [--lowpass Hz] [--no-tag] [-q] in.wav out.mp3`
-(Rust also `--resample Hz`: force the coded sample rate, any supported rate ≤ the input rate.)
+CLI (both): `mp3enc-xxx [-b kbps | -V n] [-m j|s|m] [--lowpass Hz] [--resample Hz] [--no-tag] [-q] in.wav out.mp3`
+(`--resample Hz`: force the coded sample rate, any supported rate ≤ the input rate.)
 Print a one-line summary at the end: frames, avg kbps, seconds, ×realtime.
 
 ## 1. Frame pipeline
@@ -362,7 +362,7 @@ Measure TOTAL_LAG once (encode a click, decode with `--no-tag` via ffmpeg, find 
 - Real-audio clips for tuning: `testdata/real_horn.wav`, `testdata/real_speech.wav`;
   `tools/preecho.py out.mp3` measures pre-echo on castanets_mono (LAME V2: −60 dB).
 
-## 12. MPEG-2 LSF (ISO 13818-3 Layer III at 16 / 22.05 / 24 kHz) — Rust
+## 12. MPEG-2 LSF (ISO 13818-3 Layer III at 16 / 22.05 / 24 kHz)
 
 Everything not listed here is exactly as in §1–§9 (filterbank, MDCT, psy, stereo, quantizer,
 Huffman, outer loop), run on the LSF sample rate and its band tables.

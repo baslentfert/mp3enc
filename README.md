@@ -1,7 +1,7 @@
 # mp3encoder
 
 Een eigen MPEG-1 Layer III (MP3) encoder, helemaal zelf geschreven, in twee talen
-(de Rust-versie schrijft bij lage bitrates ook MPEG-2 LSF, 16–24 kHz):
+(bij lage bitrates ook MPEG-2 LSF, 16–24 kHz):
 
 | | Swift | Rust |
 |---|---|---|
@@ -15,14 +15,14 @@ Beide volgen hetzelfde ontwerp: **[DESIGN.md](DESIGN.md)**.
 ## Gebruik
 
 ```
-mp3enc-swift [-b kbps | -V 0-9] [-m j|s|m] [--lowpass Hz] [--no-tag] [-q] invoer uitvoer.mp3
+mp3enc-swift [-b kbps | -V 0-9] [-m j|s|m] [--lowpass Hz] [--resample Hz] [--no-tag] [-q] invoer uitvoer.mp3
 mp3enc-rust  (zelfde opties, invoer alleen WAV)
 
-  -b 128      constante bitrate (32 … 320 kbps)
+  -b 128      constante bitrate (8 … 320 kbps; 8/16/24/144 alleen als MPEG-2 LSF)
   -V 2        variabele bitrate, 0 = beste kwaliteit … 9 = kleinste (standaard -V 2)
   -m j|s|m    joint stereo (standaard), stereo, mono
   --lowpass   lowpassfrequentie in Hz
-  --resample  (alleen Rust) codeer op deze samplerate (16000 … 48000, ≤ invoer)
+  --resample  codeer op deze samplerate (16000 … 48000, ≤ invoer)
   --no-tag    geen Xing/LAME-infoframe (dan geen gapless-info)
 ```
 
@@ -92,8 +92,7 @@ voor het afstemmen zijn gebruikt. Swift en Rust geven (vrijwel) identieke uitvoe
 | V8 | −1.84 @ 66 | −1.86 |
 | V9 | −2.07 @ 50 | −2.26 |
 
-CBR 96–128 kbps en V5 coderen op 32 kHz; CBR ≤ 80 kbps en V6–V9 als MPEG-2 LSF op 16–24 kHz
-(Rust; Swift volgt — tot dan geven Swift en Rust daar verschillende uitvoer, de tabel toont Rust). Bij 192/224 kbps ligt LAME nog ±0.06–0.09 voor.
+CBR 96–128 kbps en V5 coderen op 32 kHz; CBR ≤ 80 kbps en V6–V9 als MPEG-2 LSF op 16–24 kHz. Bij 192/224 kbps ligt LAME nog ±0.06–0.09 voor.
 
 Afstemmen: `tools/tune.py` (coördinaatzoektocht op PEAQ, met aparte testset), `tools/peaq_score.py`, `tools/sweep.py` (alle standen vs LAME).
 

@@ -2,24 +2,25 @@ import AVFoundation
 import MP3Core
 
 /// macOS-only conveniences around the core encoder: decode any input AVFoundation can read
-/// (resampling to an MPEG-1 rate if needed) and write AAC (.m4a) with Apple's encoder.
+/// (resampling to an MPEG rate if needed) and write AAC (.m4a) with Apple's encoder.
 enum AudioIO {
     enum IOError: Error, CustomStringConvertible {
         case convert(String)
         var description: String { if case .convert(let s) = self { return s }; return "" }
     }
 
-    static let mpeg1Rates = [32000, 44100, 48000]
+    /// Sample rates the encoder takes as-is: MPEG-1 and MPEG-2 LSF.
+    static let mpegRates = [16000, 22050, 24000, 32000, 44100, 48000]
 
-    /// WAV at an MPEG-1 rate goes through the built-in reader; everything else via AVFoundation.
+    /// WAV at an MPEG rate goes through the built-in reader; everything else via AVFoundation.
     static func load(_ url: URL) throws -> PCMAudio {
-        if let pcm = try? WavReader.read(url: url), mpeg1Rates.contains(pcm.sampleRate) {
+        if let pcm = try? WavReader.read(url: url), mpegRates.contains(pcm.sampleRate) {
             return pcm
         }
         let file = try AVAudioFile(forReading: url)
         let inRate = Int(file.processingFormat.sampleRate)
         let channels = min(Int(file.processingFormat.channelCount), 2)
-        let outRate = mpeg1Rates.contains(inRate) ? inRate : (inRate % 8000 == 0 ? 48000 : 44100)
+        let outRate = mpegRates.contains(inRate) ? inRate : (inRate % 8000 == 0 ? 48000 : 44100)
         guard let outFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(outRate),
                                             channels: AVAudioChannelCount(channels), interleaved: false),
               let converter = AVAudioConverter(from: file.processingFormat, to: outFormat) else {

@@ -328,5 +328,7 @@ Measure TOTAL_LAG once (encode a click, decode with `--no-tag` via ffmpeg, find 
   MDCT block, ⅓-bark partitions, unpredictability tonality, SMR mapped onto the MDCT bands) was
   built and tuned on SQAM: holdout J −3.15 vs −2.93 for the MDCT model. Not merged; the code is
   on branch `experiment/fft-psy`.
+- Tunable rounding / dead zone (ix = floor(v + adj), v < zero_cut → 0) was tuned on SQAM
+  together with cbr_q, tilt, nmt and tmn: no move improved anything; ISO's 0.4054 stays.
 - Real-audio clips for tuning: `testdata/real_horn.wav`, `testdata/real_speech.wav`;
   `tools/preecho.py out.mp3` measures pre-echo on castanets_mono (LAME V2: −60 dB).

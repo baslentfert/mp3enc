@@ -13,3 +13,4 @@ go/mp3enc-go
 kotlin/.gradle/
 kotlin/**/build/
 kotlin/.kotlin/
+cpp/build/

@@ -11,12 +11,16 @@ MPEG-2 LSF Layer III at 16 / 22.05 / 24 kHz (§12):
   code that writes bit-identical streams (only the LAME encoder string differs). It uses
   `StrictMath` (fdlibm): it differs from macOS libm in the last ulp for some inputs, which has not
   changed a single output byte in any test (see `kotlin/…/LibM.kt`).
+- `cpp/`   — C++20 + CMake, static library `mp3enc` (header `mp3enc/mp3enc.hpp`, C ABI `mp3enc/mp3enc.h`)
+  + CLI `mp3enc-cpp`, **standard library only**; a port of the Rust code with bit-identical streams
+  (same macOS libm, built with `-ffp-contract=off` and without fast-math; Rust `as` casts, `powi`,
+  `f64::min/max` and the −0.0 start of `Iterator::sum` reproduced, see `cpp/src/util.hpp`).
 
 All follow this document so their output is comparable. Constants marked *(tune)*
 are starting points; when one implementation retunes them, update this file.
 
 Shared, generated, do not hand-edit: `swift/Sources/MP3Core/Tables.swift`,
-`rust/src/tables.rs`, `go/mp3/tables.go` (from `tools/gentables.py`; Huffman tables, scalefactor
+`rust/src/tables.rs`, `go/mp3/tables.go`, `cpp/src/tables.{hpp,cpp}` (from `tools/gentables.py`; Huffman tables, scalefactor
 band tables, exact analysis window; for Go also the libm-derived tables, §13). Tests: `tools/gensignals.py` → `testdata/*.wav`;
 `tools/compare.py src.wav a.mp3 [b.mp3…]` decodes with ffmpeg + mpg123 and reports
 decoder errors, alignment (must be lag 0 thanks to the LAME tag), length, SNR.
@@ -316,7 +320,7 @@ u32be bytes (whole stream including this frame), 100-byte TOC
 (`toc[i] = min(255, floor(256·offset(frame floor(i·nFrames/100)) / bytes))`, offsets from file start),
 u32be quality (VBR: V·10, CBR: 0). Then the 36-byte LAME extension:
 ```
-[0..8]   encoder string, 9 bytes: "LAMESwift" / "LAMERust " / "LAMEGo   " / "LAMEKotln" (ffmpeg only reads delays when it starts "LAME")
+[0..8]   encoder string, 9 bytes: "LAMESwift" / "LAMERust " / "LAMEGo   " / "LAMEKotln" / "LAMECpp  " (ffmpeg only reads delays when it starts "LAME")
 [9]      (revision 0 << 4) | method (1 = CBR, 4 = VBR)
 [10]     lowpass / 100
 [11..18] replay gain: zeros

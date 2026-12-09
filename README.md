@@ -1,88 +1,89 @@
-# mp3encoder
+# mp3enc
 
-Een eigen MPEG-1 Layer III (MP3) encoder, helemaal zelf geschreven, in meerdere talen
-(bij lage bitrates ook MPEG-2 LSF, 16–24 kHz):
+An MPEG-1 Layer III (MP3) encoder written from scratch, in several languages
+(MPEG-2 LSF, 16–24 kHz, at low bitrates):
 
-| taal | map | bouwen | tests | bijzonderheden |
+| language | directory | build | tests | notes |
 |---|---|---|---|---|
-| Swift | `swift/` (library `MP3Core` + CLI `mp3enc-swift`) | `swift build -c release --package-path swift` | `swift test -c release --package-path swift` | leest alles wat macOS kan decoderen (FLAC, AIFF, M4A, MP3, elke sample rate) en schrijft `.m4a` via Apple's AAC-encoder |
-| Rust | `rust/` (crate + CLI `mp3enc-rust`, alleen std) | `cargo build --release --manifest-path rust/Cargo.toml` | `cargo test --manifest-path rust/Cargo.toml` | referentie; ook WebAssembly (`web/`) |
-| Go | `go/` (package `mp3` + CLI `mp3enc-go`, alleen standaardbibliotheek) | `go build -C go -o bin/mp3enc-go ./cmd/mp3enc-go` | `go test -C go ./...` | bit-identiek aan Rust (op de encodernaam in de LAME-tag na) |
-| Kotlin | `kotlin/` (Gradle: module `lib` + CLI `mp3enc-kt`, JVM 17, geen libraries) | `cd kotlin && ./gradlew :cli:installDist` (of `:cli:fatJar`) | `cd kotlin && ./gradlew check` | bit-identiek aan Rust (op de encodernaam na); bruikbaar op Android |
-| C++ | `cpp/` (C++20: static library `mp3enc` + C-ABI `mp3enc.h` + CLI `mp3enc-cpp`, alleen standaardbibliotheek) | `cmake -S cpp -B cpp/build && cmake --build cpp/build` | `cpp/build/mp3enc-tests` (of `ctest --test-dir cpp/build`); met ASan/UBSan: `-DMP3ENC_SANITIZE=ON` | bit-identiek aan Rust (op de encodernaam na); `-ffp-contract=off`, geen fast-math |
-| C# | `csharp/` (library `Mp3Encoder` + CLI `mp3enc-cs` + xUnit-tests, .NET 10, geen packages) | `dotnet build -c Release csharp/Mp3Encoder.slnx` ¹ | `dotnet test csharp/Mp3Encoder.slnx` ¹ | bit-identiek aan Rust (op de encodernaam na); native binary via `dotnet publish -c Release -r osx-arm64 -p:PublishAot=true csharp/mp3enc-cs` |
+| Swift | `swift/` (library `MP3Core` + CLI `mp3enc-swift`) | `swift build -c release --package-path swift` | `swift test -c release --package-path swift` | reads anything macOS can decode (FLAC, AIFF, M4A, MP3, any sample rate) and writes `.m4a` via Apple's AAC encoder |
+| Rust | `rust/` (crate + CLI `mp3enc-rust`, std only) | `cargo build --release --manifest-path rust/Cargo.toml` | `cargo test --manifest-path rust/Cargo.toml` | reference implementation; also WebAssembly (`web/`) |
+| Go | `go/` (package `mp3` + CLI `mp3enc-go`, standard library only) | `go build -C go -o bin/mp3enc-go ./cmd/mp3enc-go` | `go test -C go ./...` | bit-identical to Rust (except the encoder name in the LAME tag) |
+| Kotlin | `kotlin/` (Gradle: module `lib` + CLI `mp3enc-kt`, JVM 17, no libraries) | `cd kotlin && ./gradlew :cli:installDist` (or `:cli:fatJar`) | `cd kotlin && ./gradlew check` | bit-identical to Rust (except the encoder name); usable on Android |
+| C++ | `cpp/` (C++20: static library `mp3enc` + C ABI `mp3enc.h` + CLI `mp3enc-cpp`, standard library only) | `cmake -S cpp -B cpp/build && cmake --build cpp/build` | `cpp/build/mp3enc-tests` (or `ctest --test-dir cpp/build`); with ASan/UBSan: `-DMP3ENC_SANITIZE=ON` | bit-identical to Rust (except the encoder name); `-ffp-contract=off`, no fast-math |
+| C# | `csharp/` (library `Mp3Encoder` + CLI `mp3enc-cs` + xUnit tests, .NET 10, no packages) | `dotnet build -c Release csharp/Mp3Encoder.slnx` ¹ | `dotnet test csharp/Mp3Encoder.slnx` ¹ | bit-identical to Rust (except the encoder name); native binary via `dotnet publish -c Release -r osx-arm64 -p:PublishAot=true csharp/mp3enc-cs` |
 
-¹ Staat `dotnet` niet in je PATH, gebruik dan het volledige pad, bijv. `/usr/local/share/dotnet/dotnet`. De CLI
-staat daarna in `csharp/mp3enc-cs/bin/Release/net10.0/mp3enc-cs`.
+¹ If `dotnet` is not on your PATH, use the full path, e.g. `/usr/local/share/dotnet/dotnet`. The CLI
+ends up in `csharp/mp3enc-cs/bin/Release/net10.0/mp3enc-cs`.
 
-Alle volgen hetzelfde ontwerp: **[DESIGN.md](DESIGN.md)**.
+All of them follow the same design: **[DESIGN.md](DESIGN.md)**.
 
-## Gebruik
+## Usage
 
 ```
-mp3enc-swift [-b kbps | -V 0-9] [-m j|s|m] [--lowpass Hz] [--resample Hz] [--no-tag] [-q] invoer uitvoer.mp3
-mp3enc-rust  (zelfde opties, invoer alleen WAV)
-mp3enc-go    (zelfde opties, invoer alleen WAV)
-mp3enc-kt    (zelfde opties, invoer alleen WAV; kotlin/cli/build/install/mp3enc-kt/bin/mp3enc-kt
-              of java -jar kotlin/cli/build/libs/mp3enc-kt.jar)
-mp3enc-cpp   (zelfde opties, invoer alleen WAV; cpp/build/mp3enc-cpp)
-mp3enc-cs    (zelfde opties, invoer alleen WAV; csharp/mp3enc-cs/bin/Release/net10.0/mp3enc-cs)
+mp3enc-swift [-b kbps | -V 0-9] [-m j|s|m] [--lowpass Hz] [--resample Hz] [--no-tag] [-q] input output.mp3
+mp3enc-rust  (same options, WAV input only)
+mp3enc-go    (same options, WAV input only)
+mp3enc-kt    (same options, WAV input only; kotlin/cli/build/install/mp3enc-kt/bin/mp3enc-kt
+              or java -jar kotlin/cli/build/libs/mp3enc-kt.jar)
+mp3enc-cpp   (same options, WAV input only; cpp/build/mp3enc-cpp)
+mp3enc-cs    (same options, WAV input only; csharp/mp3enc-cs/bin/Release/net10.0/mp3enc-cs)
 
-  -b 128      constante bitrate (8 … 320 kbps; 8/16/24/144 alleen als MPEG-2 LSF)
-  -V 2        variabele bitrate, 0 = beste kwaliteit … 9 = kleinste (standaard -V 2)
-  -m j|s|m    joint stereo (standaard), stereo, mono
-  --lowpass   lowpassfrequentie in Hz
-  --resample  codeer op deze samplerate (16000 … 48000, ≤ invoer)
-  --no-tag    geen Xing/LAME-infoframe (dan geen gapless-info)
+  -b 128      constant bitrate (8 … 320 kbps; 8/16/24/144 only as MPEG-2 LSF)
+  -V 2        variable bitrate, 0 = best quality … 9 = smallest (default -V 2)
+  -m j|s|m    joint stereo (default), stereo, mono
+  --lowpass   lowpass frequency in Hz
+  --resample  encode at this sample rate (16000 … 48000, ≤ input)
+  --no-tag    no Xing/LAME info frame (then no gapless info)
 ```
 
-Voorbeelden:
+Examples:
 
 ```
 swift/.build/release/mp3enc-swift -V 0 album.flac album.mp3
-swift/.build/release/mp3enc-swift -b 320 opname.wav opname.mp3
-swift/.build/release/mp3enc-swift -V 2 opname.wav opname.m4a     # AAC via macOS
+swift/.build/release/mp3enc-swift -b 320 recording.wav recording.mp3
+swift/.build/release/mp3enc-swift -V 2 recording.wav recording.m4a     # AAC via macOS
 ```
 
-## Wat zit erin
+## What's inside
 
-- Polyphase analysefilterbank (ISO 11172-3, exacte venstertabel), MDCT met lange, start-, korte en stopvensters, alias-reductie
-- Transiëntdetectie met één granule vooruitkijken → korte blokken tegen pre-echo
-- Psychoakoestisch model in het MDCT-domein: bark-spreiding (Schroeder) met renormalisatie,
-  tonaliteit via spectrale vlakheid, absolute gehoordrempel, pre-echo-controle
-- Joint stereo: per frame M/S of L/R op basis van perceptuele entropie
-- Ruisgevormde quantisatie: per band de grofste stap die onder de maskeringsdrempel blijft →
-  schaalfactoren, `scalefac_scale`, `preflag`, `scfsi`
-- CBR met bit reservoir (tot 511 bytes) en VBR (kleinste frame-bitrate per frame)
-- Huffman-codering met een optimale keuze van regio-indeling en tabellen
-- Xing/Info-frame met LAME-tag: seek-tabel, encoder delay/padding (sample-exact gapless), CRC's
+- Polyphase analysis filterbank (ISO 11172-3, exact window table), MDCT with long, start, short and stop windows, alias reduction
+- Transient detection with one granule of look-ahead → short blocks against pre-echo
+- Psychoacoustic model in the MDCT domain: bark spreading (Schroeder) with renormalization,
+  tonality from spectral flatness, absolute threshold of hearing, pre-echo control
+- Joint stereo: M/S or L/R per frame based on perceptual entropy
+- Noise-shaped quantization: per band the coarsest step that stays below the masking threshold →
+  scalefactors, `scalefac_scale`, `preflag`, `scfsi`
+- CBR with bit reservoir (up to 511 bytes) and VBR (smallest frame bitrate per frame)
+- Resampling to 32 kHz and MPEG-2 LSF (16/22.05/24 kHz) at low bitrates
+- Huffman coding with an optimal choice of region split and tables
+- Xing/Info frame with LAME tag: seek table, encoder delay/padding (sample-exact gapless), CRCs
 
-## Testen
+## Testing
 
 ```
-python3 tools/gensignals.py                       # testsignalen → testdata/
-tools/encode_all.sh <encoder> out/<map> [wavs]    # -b 128, -b 320, -V 0, -V 2, -V 5
-python3 tools/compare.py bron.wav a.mp3 [b.mp3 …] # decodeert met ffmpeg + mpg123: fouten, uitlijning, SNR
+python3 tools/gensignals.py                         # test signals → testdata/
+tools/encode_all.sh <encoder> out/<dir> [wavs]      # -b 128, -b 320, -V 0, -V 2, -V 5
+python3 tools/compare.py source.wav a.mp3 [b.mp3 …] # decodes with ffmpeg + mpg123: errors, alignment, SNR
 python3 tools/preecho.py out/…/castanets_mono_*.mp3
 ```
 
-`compare.py` moet voor elk bestand `lag=+0 len +0` tonen (gapless klopt sample-exact) en
-geen ffmpeg/mpg123-meldingen. SNR is alleen een grove maat: een psychoakoestische encoder
-laat bewust ruis toe waar je die niet hoort.
+`compare.py` should show `lag=+0 len +0` for every file (gapless is sample-exact) and no
+ffmpeg/mpg123 messages. SNR is only a rough measure: a psychoacoustic encoder deliberately
+allows noise where you can't hear it.
 
-### Resultaten vs LAME 3.100
+### Results vs LAME 3.100
 
-PEAQ (GstPEAQ, ODG: 0 = onhoorbaar … −4 = zeer storend) op 16 EBU SQAM-fragmenten die niet
-voor het afstemmen zijn gebruikt. Swift geeft (vrijwel) identieke uitvoer als Rust; Go, Kotlin, C++ en C# zijn
-bit-identiek aan Rust.
+PEAQ (GstPEAQ, ODG: 0 = imperceptible … −4 = very annoying) on 16 EBU SQAM excerpts that were
+not used for tuning. Swift gives (nearly) identical output to Rust; Go, Kotlin, C++ and C# are
+bit-identical to Rust.
 
-**Lees dit als een meting, niet als een eindoordeel.** PEAQ is een rekenmodel van het gehoor, de encoder
-is erop afgestemd, en de testset is klein (vooral solo-instrumenten en spraak). Daarmee is aangetoond dat
-de encoder op deze maat gelijkwaardig is aan LAME, niet dat hij beter klinkt; dat vraagt een blinde
-luistertest op breder materiaal. PEAQ is bij lage bitrates bovendien minder betrouwbaar en beloont daar
-een smallere bandbreedte.
+**Read this as a measurement, not a verdict.** PEAQ is a computational model of hearing, the
+encoder was tuned on it, and the test set is small (mostly solo instruments and speech). It shows
+that the encoder is on par with LAME by this measure, not that it sounds better; that would take a
+blind listening test on broader material. PEAQ is also less reliable at low bitrates, where it
+rewards a narrower bandwidth.
 
-| modus | deze encoder | LAME |
+| mode | this encoder | LAME |
 |---|---|---|
 | CBR 32 | −2.53 | −3.51 |
 | CBR 40 | −2.48 | −2.66 |
@@ -109,31 +110,34 @@ een smallere bandbreedte.
 | V8 | −1.70 @ 67 | −1.86 @ 66 |
 | V9 | −2.04 @ 51 | −2.26 @ 50 |
 
-CBR 96–128 kbps en V5 coderen op 32 kHz; CBR ≤ 80 kbps en V6–V9 als MPEG-2 LSF op 16–24 kHz. Bij 192/224 kbps ligt LAME nog ±0.05 voor; alle andere standen scoren op PEAQ gelijk of hoger.
+CBR 96–128 kbps and V5 encode at 32 kHz; CBR ≤ 80 kbps and V6–V9 as MPEG-2 LSF at 16–24 kHz.
+At 192/224 kbps LAME is still ±0.05 ahead; all other settings score equal or higher on PEAQ.
 
-**Testmateriaal en meetgereedschap zitten niet in deze repo** (`testdata/` en `third_party/` staan in
-`.gitignore`):
-- EBU SQAM (Tech 3253) haal je zelf bij de EBU; de licentie staat alleen niet-commercieel onderzoek toe,
-  dus het mag niet worden meegeleverd. De verdeling over afstemmen en meten staat in
-  `tools/sqam_split/` (kopieer naar `out/`; de fragmenten als WAV in `testdata/corpus/`).
-- PEAQ: [GstPEAQ](https://github.com/HSU-ANT/gstpeaq) (GPL), zelf te bouwen in `third_party/peaq-bin/`.
-- LAME 3.100 voor de vergelijking: de `lame`-CLI (bijv. via Homebrew).
+**Test material and measurement tools are not in this repository** (`testdata/` and `third_party/`
+are in `.gitignore`):
+- Get EBU SQAM (Tech 3253) from the EBU yourself; its license only allows non-commercial research,
+  so it can't be redistributed. The split into tuning and test items is in `tools/sqam_split/`
+  (copy to `out/`; the excerpts as WAV in `testdata/corpus/`).
+- PEAQ: [GstPEAQ](https://github.com/HSU-ANT/gstpeaq) (GPL), build it yourself into `third_party/peaq-bin/`.
+- LAME 3.100 for the comparison: the `lame` CLI (e.g. via Homebrew).
 
-Afstemmen: `tools/tune.py` (coördinaatzoektocht op PEAQ, met aparte testset), `tools/peaq_score.py`, `tools/sweep.py` (alle standen vs LAME).
+Tuning: `tools/tune.py` (coordinate search on PEAQ, with a separate test set), `tools/peaq_score.py`,
+`tools/sweep.py` (every setting vs LAME).
 
-Snelheid (release, Apple Silicon, stereo): Swift ±150×, Rust ±250×, Go en Kotlin ±0,6–0,7× Rust, C++ ±1,0× Rust realtime
-(Kotlin plus ±0,3 s JVM-opstart), C# ±0,55–0,6× Rust (JIT, ReadyToRun en Native AOT ongeveer gelijk).
+Speed (release, Apple Silicon, stereo): Swift ±150×, Rust ±250× realtime; Go and Kotlin ±0.6–0.7×
+Rust, C++ ±1.0× Rust, C# ±0.55–0.6× Rust (JIT, ReadyToRun and Native AOT about the same); Kotlin
+adds ±0.3 s JVM startup.
 
-## Mappen
+## Layout
 
-- `tools/gentables.py` genereert de tabellen voor alle talen uit `tools/iso_tables.json`: de
-  getallentabellen van ISO/IEC 11172-3 en 13818-3 (Huffman-codes, schaalfactorbanden,
-  analysevenster). Voor Go ook de tabellen met libm-waarden (cosinussen, machten, gehoordrempel),
-  zodat die bit-gelijk zijn aan Rust.
+- `tools/gentables.py` generates the tables for every language from `tools/iso_tables.json`: the
+  numeric tables of ISO/IEC 11172-3 and 13818-3 (Huffman codes, scalefactor bands, analysis
+  window). For Go it also writes libm-derived tables (cosines, powers, threshold of hearing) so
+  they are bit-identical to Rust.
 
-## Licentie
+## License
 
-MIT, zie [LICENSE](LICENSE). Geen code van LAME, shine of FFmpeg; de constante tabellen komen uit de
-ISO/IEC-standaarden (`tools/iso_tables.json`). De MP3-patenten zijn verlopen.
+MIT, see [LICENSE](LICENSE). No code from LAME, shine or FFmpeg; the constant tables come from the
+ISO/IEC standards (`tools/iso_tables.json`). The MP3 patents have expired.
 
-Dit is een hobby-/onderzoeksproject: zoals het is, zonder belofte van onderhoud of ondersteuning.
+This is a hobby/research project, provided as is, with no promise of maintenance or support.

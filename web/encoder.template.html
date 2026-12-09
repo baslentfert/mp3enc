@@ -1,4 +1,4 @@
-<title>Eigen MP3-encoder</title>
+<title>MP3 Encoder</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;600&family=Fraunces:opsz,wght@9..144,600&display=swap">
@@ -89,43 +89,43 @@
 
 <main>
   <header>
-    <h2>MPEG-1 Layer III · eigen encoder in Rust</h2>
-    <h1>Eigen MP3-encoder</h1>
-    <p class="lede">Zet audio om naar MP3 met een zelfgebouwde encoder, gecompileerd naar WebAssembly. Alles gebeurt in je eigen browser; je bestand gaat nergens heen.</p>
+    <h2>MPEG-1 Layer III · written from scratch in Rust</h2>
+    <h1>MP3 encoder</h1>
+    <p class="lede">Convert audio to MP3 with a from-scratch encoder compiled to WebAssembly. Everything happens in your own browser; your file goes nowhere.</p>
   </header>
 
   <section class="panel" aria-labelledby="srcTitle">
-    <h2 id="srcTitle">Bron</h2>
-    <div class="drop" id="drop" tabindex="0" role="button" aria-label="Kies een audiobestand">
-      <strong>Sleep een audiobestand hierheen</strong>
-      <span class="hint">of klik om te kiezen · WAV, FLAC, MP3, M4A, AIFF, OGG</span>
+    <h2 id="srcTitle">Source</h2>
+    <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose an audio file">
+      <strong>Drop an audio file here</strong>
+      <span class="hint">or click to choose · WAV, FLAC, MP3, M4A, AIFF, OGG</span>
       <input type="file" id="file" accept="audio/*,.flac,.wav,.aiff,.aif,.m4a,.mp3,.ogg" hidden>
     </div>
     <div class="row">
-      <button id="sampleBtn">Gebruik voorbeeldgeluid</button>
-      <span class="src" id="srcInfo">Nog geen bron gekozen.</span>
+      <button id="sampleBtn">Use sample sound</button>
+      <span class="src" id="srcInfo">No source chosen yet.</span>
     </div>
   </section>
 
   <section class="panel" aria-labelledby="setTitle">
-    <h2 id="setTitle">Instellingen</h2>
-    <div class="seg" role="group" aria-label="Bitrate-modus">
-      <button id="modeVbr" aria-pressed="true">Variabel (VBR)</button>
+    <h2 id="setTitle">Settings</h2>
+    <div class="seg" role="group" aria-label="Bitrate mode">
+      <button id="modeVbr" aria-pressed="true">Variable (VBR)</button>
       <button id="modeCbr" aria-pressed="false">Constant (CBR)</button>
     </div>
     <div class="settings">
-      <label class="field" id="vbrField">Kwaliteit
+      <label class="field" id="vbrField">Quality
         <select id="vbr">
-          <option value="0">V0 · ±224 kbps · hoogst</option>
+          <option value="0">V0 · ±224 kbps · highest</option>
           <option value="1">V1 · ±195 kbps</option>
-          <option value="2" selected>V2 · ±168 kbps · aanbevolen</option>
+          <option value="2" selected>V2 · ±168 kbps · recommended</option>
           <option value="3">V3 · ±144 kbps</option>
           <option value="4">V4 · ±121 kbps</option>
           <option value="5">V5 · ±96 kbps</option>
           <option value="6">V6 · ±81 kbps</option>
           <option value="7">V7 · ±74 kbps</option>
           <option value="8">V8 · ±66 kbps</option>
-          <option value="9">V9 · ±50 kbps · kleinst</option>
+          <option value="9">V9 · ±50 kbps · smallest</option>
         </select>
       </label>
       <label class="field" id="cbrField" hidden>Bitrate
@@ -137,44 +137,44 @@
       </label>
       <label class="field">Stereo
         <select id="stereo">
-          <option value="0" selected>Joint stereo (aanbevolen)</option>
-          <option value="1">Stereo (L/R apart)</option>
+          <option value="0" selected>Joint stereo (recommended)</option>
+          <option value="1">Stereo (separate L/R)</option>
           <option value="2">Mono</option>
         </select>
       </label>
     </div>
     <div class="row">
-      <button class="primary" id="encodeBtn" disabled>Coderen naar MP3</button>
-      <span class="status" id="status"><span class="lamp" id="lamp"></span>Kies eerst een bron.</span>
+      <button class="primary" id="encodeBtn" disabled>Encode to MP3</button>
+      <span class="status" id="status"><span class="lamp" id="lamp"></span>Choose a source first.</span>
     </div>
   </section>
 
   <section class="panel" id="result" hidden aria-labelledby="resTitle">
-    <h2 id="resTitle">Resultaat</h2>
+    <h2 id="resTitle">Result</h2>
     <div class="stats">
-      <div><span class="k">Grootte</span><span class="v" id="sSize">–</span></div>
+      <div><span class="k">Size</span><span class="v" id="sSize">–</span></div>
       <div><span class="k">Bitrate</span><span class="v" id="sRate">–</span></div>
-      <div><span class="k">Duur</span><span class="v" id="sDur">–</span></div>
-      <div><span class="k">Snelheid</span><span class="v" id="sSpeed">–</span></div>
+      <div><span class="k">Duration</span><span class="v" id="sDur">–</span></div>
+      <div><span class="k">Speed</span><span class="v" id="sSpeed">–</span></div>
     </div>
     <audio id="player" controls preload="metadata"></audio>
     <div class="row">
-      <button class="primary" id="saveBtn">MP3 opslaan</button>
+      <button class="primary" id="saveBtn">Save MP3</button>
       <span class="status" id="saveStatus"></span>
     </div>
   </section>
 
   <section class="panel" aria-labelledby="aboutTitle">
-    <h2 id="aboutTitle">Hoe goed is hij?</h2>
-    <p class="hint">Gemeten met PEAQ (ITU-R BS.1387, schaal 0 = onhoorbaar tot −4 = zeer storend) op 16 fragmenten uit de EBU SQAM-testset die niet voor het afstemmen zijn gebruikt.</p>
+    <h2 id="aboutTitle">How good is it?</h2>
+    <p class="hint">Measured with PEAQ (ITU-R BS.1387, scale 0 = imperceptible to −4 = very annoying) on 16 excerpts from the EBU SQAM test set that were not used for tuning. A model of hearing, not a listening test.</p>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Instelling</th><th>Deze encoder</th><th>LAME 3.100</th></tr></thead>
+        <thead><tr><th>Setting</th><th>This encoder</th><th>LAME 3.100</th></tr></thead>
         <tbody>
-          <tr><td>VBR V0</td><td>+0,04 · 229 kbps</td><td>+0,01 · 224 kbps</td></tr>
-          <tr><td>VBR V2</td><td>−0,05 · 164 kbps</td><td>−0,12 · 162 kbps</td></tr>
-          <tr><td>CBR 128 kbps</td><td>−0,66</td><td>−0,98</td></tr>
-          <tr><td>CBR 96 kbps</td><td>−1,42</td><td>−1,68</td></tr>
+          <tr><td>VBR V0</td><td>+0.04 · 229 kbps</td><td>+0.01 · 224 kbps</td></tr>
+          <tr><td>VBR V2</td><td>−0.05 · 164 kbps</td><td>−0.12 · 162 kbps</td></tr>
+          <tr><td>CBR 128 kbps</td><td>−0.66</td><td>−0.98</td></tr>
+          <tr><td>CBR 96 kbps</td><td>−1.42</td><td>−1.68</td></tr>
         </tbody>
       </table>
     </div>
@@ -223,11 +223,11 @@
     el.append(document.createTextNode(text));
   }
   const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
-  const fmtSize = b => b > 1e6 ? (b / 1e6).toFixed(2).replace(".", ",") + " MB" : Math.round(b / 1e3) + " kB";
+  const fmtSize = b => b > 1e6 ? (b / 1e6).toFixed(2) + " MB" : Math.round(b / 1e3) + " kB";
 
   // ---- Source: decode any format the browser supports, resampled to 44.1 kHz ----
   async function loadFile(file) {
-    setStatus(`Bezig met inlezen van ${file.name} …`, "busy");
+    setStatus(`Reading ${file.name} …`, "busy");
     try {
       const ctx = new OfflineAudioContext(2, 1, RATE);
       const audio = await ctx.decodeAudioData(await file.arrayBuffer());
@@ -235,15 +235,15 @@
       const right = audio.numberOfChannels > 1 ? audio.getChannelData(1) : null;
       setSource(file.name.replace(/\.[^.]+$/, ""), left, right);
     } catch (e) {
-      setStatus("Dit bestand kan je browser niet lezen. Probeer WAV, FLAC of MP3.", "err");
+      setStatus("Your browser can't read this file. Try WAV, FLAC or MP3.", "err");
     }
   }
 
   function setSource(name, left, right) {
     source = { name, left, right, seconds: left.length / RATE };
-    $("srcInfo").textContent = `${name} · ${fmtTime(source.seconds)} · ${right ? "stereo" : "mono"} · 44,1 kHz`;
+    $("srcInfo").textContent = `${name} · ${fmtTime(source.seconds)} · ${right ? "stereo" : "mono"} · 44.1 kHz`;
     $("encodeBtn").disabled = false;
-    setStatus("Klaar om te coderen.", "");
+    setStatus("Ready to encode.", "");
   }
 
   // A 12-second sample: a chord progression with bass, hi-hats and a snare.
@@ -277,7 +277,7 @@
   ["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
   ["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
   drop.addEventListener("drop", e => { const f = e.dataTransfer.files[0]; if (f) loadFile(f); });
-  $("sampleBtn").addEventListener("click", () => { const [l, r] = sampleSound(); setSource("voorbeeld", l, r); });
+  $("sampleBtn").addEventListener("click", () => { const [l, r] = sampleSound(); setSource("sample", l, r); });
 
   // ---- Settings ----
   let useVbr = true;
@@ -299,15 +299,15 @@
     const mode = Number($("stereo").value);
     const label = useVbr ? `V${value}` : `${value}kbps`;
     $("encodeBtn").disabled = true;
-    setStatus("Coderen …", "busy");
+    setStatus("Encoding …", "busy");
     const t0 = performance.now();
-    const tick = setInterval(() => setStatus(`Coderen … ${((performance.now() - t0) / 1000).toFixed(1)} s`, "busy"), 200);
+    const tick = setInterval(() => setStatus(`Encoding … ${((performance.now() - t0) / 1000).toFixed(1)} s`, "busy"), 200);
     const worker = new Worker(URL.createObjectURL(new Blob([workerSrc], { type: "text/javascript" })));
     worker.onmessage = e => {
       clearInterval(tick);
       worker.terminate();
       $("encodeBtn").disabled = false;
-      if (!e.data.ok) { setStatus("Coderen mislukt: " + e.data.error, "err"); return; }
+      if (!e.data.ok) { setStatus("Encoding failed: " + e.data.error, "err"); return; }
       const bytes = e.data.mp3.byteLength;
       const blob = new Blob([e.data.mp3], { type: "audio/mpeg" });
       lastMp3 = { blob, name: `${source.name}-${label}.mp3` };
@@ -320,10 +320,10 @@
       player.src = URL.createObjectURL(blob);
       player.onerror = () => { player.hidden = true; };
       $("result").hidden = false;
-      setStatus(`Klaar in ${(e.data.ms / 1000).toFixed(1)} s.`, "done");
+      setStatus(`Done in ${(e.data.ms / 1000).toFixed(1)} s.`, "done");
       setStatus("", "", $("saveStatus"));
     };
-    worker.onerror = () => { clearInterval(tick); $("encodeBtn").disabled = false; setStatus("Coderen mislukt in de browser.", "err"); };
+    worker.onerror = () => { clearInterval(tick); $("encodeBtn").disabled = false; setStatus("Encoding failed in the browser.", "err"); };
     const left = source.left.slice(), right = source.right ? source.right.slice() : null;
     worker.postMessage({ wasm: wasmBytes, left, right, sampleRate: RATE, vbr, value, mode },
                        right ? [left.buffer, right.buffer] : [left.buffer]);
@@ -338,23 +338,23 @@
     if (downloads) {
       try {
         await downloads.save({ filename: lastMp3.name, data: lastMp3.blob });
-        setStatus("Opgeslagen.", "", msg);
+        setStatus("Saved.", "", msg);
       } catch (err) {
         const code = err && err.code;
-        setStatus(code === "declined" ? "Niet opgeslagen." : code === "rate_limited" ? "Er staat al een opslagvenster open." : "Opslaan is hier niet beschikbaar.", code === "declined" ? "" : "err", msg);
+        setStatus(code === "declined" ? "Not saved." : code === "rate_limited" ? "A save dialog is already open." : "Saving isn't available here.", code === "declined" ? "" : "err", msg);
       }
       return;
     }
     if (window.claude) {
       await dlReady;
-      if (!downloads) { setStatus("Opslaan is hier niet beschikbaar.", "err", msg); return; }
+      if (!downloads) { setStatus("Saving isn't available here.", "err", msg); return; }
       return $("saveBtn").click();
     }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(lastMp3.blob);
     a.download = lastMp3.name;
     a.click();
-    setStatus("Opgeslagen.", "", msg);
+    setStatus("Saved.", "", msg);
   });
 })();
 </script>

@@ -182,4 +182,61 @@ final class MP3CoreTests: XCTestCase {
     func testRejectsUnsupportedRate() {
         XCTAssertThrowsError(try MP3Encoder(audio: PCMAudio(sampleRate: 11025, channels: [[0]]), config: EncoderConfig()))
     }
+
+    /// Feeding the stream encoder in pieces of any size (0 and 1 included) gives the same bytes
+    /// as one call: resampling, LSF, mono downmix, attacks across piece boundaries, no tag.
+    func testStreamingMatchesWhole() throws {
+        var rng = SystemRandomNumberGenerator()
+        let fs = 44100, n = fs * 3 / 2
+        // Tones with clicks every 0.3 s (short blocks) and a silent stretch.
+        let sig: [[Float]] = [440.0, 1250.0].map { f in
+            (0..<n).map { i in
+                if i > fs / 2 && i < fs { return 0 }
+                let click: Double = i % (fs * 3 / 10) < 40 ? 20000 : 0
+                return Float(6000 * sin(2 * Double.pi * f * Double(i) / Double(fs)) + click)
+            }
+        }
+        var configs: [(EncoderConfig, Bool)] = []
+        for (rate, mode, tag) in [(EncoderConfig.Rate.vbr(2), EncoderConfig.Mode.jointStereo, true),
+                                  (.cbr(128), .jointStereo, true), (.cbr(32), .jointStereo, true),
+                                  (.vbr(7), .mono, true), (.cbr(320), .stereo, false)] {
+            var c = EncoderConfig()
+            c.rate = rate; c.mode = mode; c.writeTag = tag
+            configs.append((c, false))
+        }
+        configs.append((EncoderConfig(), true))  // mono input
+        for (config, mono) in configs {
+            let channels = mono ? [sig[0]] : sig
+            let enc = try MP3Encoder(audio: PCMAudio(sampleRate: fs, channels: channels), config: config)
+            let whole = enc.encode()
+
+            let stream = try MP3StreamEncoder(sampleRate: fs, channels: channels.count, config: config)
+            var out = [UInt8](), pos = 0
+            while pos < n {
+                let len = min(n - pos, [0, 1, 575, 577, 1152, 4000, 30000].randomElement(using: &rng)!)
+                out += stream.encode(channels.map { Array($0[pos..<pos + len]) })
+                pos += len
+            }
+            out += stream.finish()
+            if let tag = stream.tagFrame() { out.replaceSubrange(0..<tag.count, with: tag) }
+            XCTAssertEqual(out.count, whole.count, "\(config.rate) \(config.mode)")
+            XCTAssertTrue(out == whole, "\(config.rate) \(config.mode)")
+            XCTAssertEqual(stream.stats.frames, enc.stats.frames)
+            XCTAssertEqual(stream.stats.bytes, whole.count)
+            XCTAssertEqual(stream.tagFrame() == nil, !config.writeTag)
+        }
+    }
+
+    /// Bytes come out while encoding, not only at the end.
+    func testStreamingEmitsEarly() throws {
+        var config = EncoderConfig()
+        config.rate = .cbr(64)
+        let stream = try MP3StreamEncoder(sampleRate: 22050, channels: 1, config: config)
+        let second = (0..<22050).map { Float(8000 * sin(Double($0) * 0.1)) }
+        var early = 0
+        for _ in 0..<5 { early += stream.encode([second]).count }
+        let rest = stream.finish().count
+        XCTAssertGreaterThan(early, 4 * 8000 * 4 / 5)  // ≈ 64 kbps × 5 s, minus what is still held
+        XCTAssertEqual(early + rest, stream.stats.bytes)
+    }
 }

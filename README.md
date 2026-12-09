@@ -44,6 +44,20 @@ swift/.build/release/mp3enc-swift -b 320 recording.wav recording.mp3
 swift/.build/release/mp3enc-swift -V 2 recording.wav recording.m4a     # AAC via macOS
 ```
 
+Streaming from Swift (memory stays a few frames; output identical to `MP3Encoder`):
+
+```swift
+let enc = try MP3StreamEncoder(sampleRate: 44100, channels: 2, config: EncoderConfig())
+for (left, right) in blocks {                       // [Float] in int16 units, any length
+    try file.write(contentsOf: enc.encode([left, right]))
+}
+try file.write(contentsOf: enc.finish())
+if let tag = enc.tagFrame() {                       // Xing/LAME tag (seek table, gapless info)
+    try file.seek(toOffset: 0)
+    try file.write(contentsOf: tag)
+}
+```
+
 ## What's inside
 
 - Polyphase analysis filterbank (ISO 11172-3, exact window table), MDCT with long, start, short and stop windows, alias reduction

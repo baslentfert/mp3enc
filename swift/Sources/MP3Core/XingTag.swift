@@ -1,16 +1,16 @@
 /// Xing/Info header with LAME-format extension written into the first (empty) frame (DESIGN.md §9).
 enum XingTag {
-    static func patch(_ out: inout [UInt8], frameOffsets: [Int], sideBytes: Int, sampleRate: Int,
-                      vbrQuality: Int?, cbrKbps: Int, lowpass: Double, startPad: Int, endPad: Int) {
+    /// `out` is the empty tag frame; `total` the stream length in bytes, `musicCRC` the CRC of
+    /// everything after the tag frame.
+    static func patch(_ out: inout [UInt8], frameOffsets: [Int], total: Int, musicCRC: UInt16, sideBytes: Int,
+                      sampleRate: Int, vbrQuality: Int?, cbrKbps: Int, lowpass: Double, startPad: Int, endPad: Int) {
         var o = 4 + sideBytes
         func put32(_ v: Int) {
             for s in stride(from: 24, through: 0, by: -8) { out[o] = UInt8(truncatingIfNeeded: v >> s); o += 1 }
         }
         func putBytes(_ b: [UInt8]) { for x in b { out[o] = x; o += 1 } }
 
-        let total = out.count
         let frames = frameOffsets.count
-        let tagFrameSize = frameOffsets.first ?? total
         putBytes(Array((vbrQuality != nil ? "Xing" : "Info").utf8))
         put32(0x0F)
         put32(frames)
@@ -35,7 +35,6 @@ enum XingTag {
         putBytes([srBits << 6])
         putBytes([0, 0, 0])                        // mp3 gain, preset/surround
         put32(total)
-        let musicCRC = CRC16.update(0, out[tagFrameSize...])
         putBytes([UInt8(musicCRC >> 8), UInt8(musicCRC & 0xFF)])
         let tagCRC = CRC16.update(0, out[0..<o])
         putBytes([UInt8(tagCRC >> 8), UInt8(tagCRC & 0xFF)])

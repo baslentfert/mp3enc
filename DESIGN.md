@@ -344,6 +344,20 @@ Measure TOTAL_LAG once (encode a click, decode with `--no-tag` via ffmpeg, find 
 `end_pad = nFrames·1152 − start_pad − N`. Measured (Swift): **TOTAL_LAG = 1057** → start_pad = 528, no prepending needed.
 (MPEG-2 LSF: the same TOTAL_LAG and 529, with 576 instead of 1152 samples per frame, §12.)
 
+### Streaming (Swift `MP3StreamEncoder`)
+
+`MP3Encoder.encode()` is a wrapper around the streaming encoder, so both give the same bytes.
+The stream encoder keeps the frame loop's state between calls and works on a sliding PCM buffer:
+- Frame f is encoded once `576·ngr·(f+1) + 160` coded samples are in: its own granules plus the
+  look-ahead attack detection needs (segments up to `576·(g+1) + 160`). Segment energies are
+  computed as their samples arrive; segments beyond the end of the input are zero, as before.
+- `finish()` flushes the resampler, then encodes up to `nFrames = ⌈(N + 1057)/spf⌉` with zeros.
+- The resampler keeps its input history; output m is final when tap `⌊m·down/up⌋ + 32` is in.
+- Bytes are handed out up to the oldest reservoir byte a later frame may still fill (§8);
+  everything after it waits until `finish()`.
+- Frame 0 is the empty placeholder; `tagFrame()` gives the tag (same size) to write over it.
+  The music CRC is accumulated over the bytes as they go out. Kept per frame: its offset (TOC).
+
 ## 10. Verification checklist
 
 1. `python3 tools/gensignals.py` once.

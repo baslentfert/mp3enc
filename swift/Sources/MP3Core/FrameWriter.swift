@@ -1,5 +1,6 @@
 /// Assembles frames: header, side info, and main data placed through the bit reservoir
-/// (DESIGN.md §8). The whole stream is kept in memory.
+/// (DESIGN.md §8). Bytes stay in `output` until `take` hands them out; offsets are absolute
+/// (counted from the start of the stream).
 struct FrameWriter {
     /// Largest main_data_begin: 9 bits (MPEG-1), 8 bits (MPEG-2 LSF).
     static let maxReservoir = 511
@@ -12,7 +13,9 @@ struct FrameWriter {
     let lsf: Bool
     let srIndex: Int
     let maxResv: Int
+    /// Bytes not yet taken, starting at stream offset `outputBase`.
     private(set) var output: [UInt8] = []
+    private(set) var outputBase = 0
     /// Byte offsets of the audio frames (excluding the tag frame).
     private(set) var frameOffsets: [Int] = []
     /// Unused main-data bytes of earlier frames, oldest first (main_data_begin candidates).
@@ -136,23 +139,33 @@ struct FrameWriter {
         }
         precondition(w.bytes.count == 4 + sideInfoBytes)
 
-        frameOffsets.append(output.count)
+        frameOffsets.append(outputBase + output.count)
         output += w.bytes
-        let slotStart = output.count
+        let slotStart = outputBase + output.count
         output += [UInt8](repeating: 0, count: slot)
 
         // Place main data: first into the reservoir bytes of earlier frames, then this slot.
         var k = 0
         let fromReservoir = min(data.count, free.count)
-        for i in 0..<fromReservoir { output[free[i]] = data[k]; k += 1 }
+        for i in 0..<fromReservoir { output[free[i] - outputBase] = data[k]; k += 1 }
         var remainingFree = Array(free[fromReservoir...])
         var p = slotStart
-        while k < data.count { output[p] = data[k]; k += 1; p += 1 }
+        while k < data.count { output[p - outputBase] = data[k]; k += 1; p += 1 }
         if fromReservoir < free.count {
             // Data ended inside the old reservoir: everything after it stays free.
             p = slotStart
         }
         remainingFree += Array(p..<slotStart + slot)
         free = Array(remainingFree.suffix(maxResv))
+    }
+
+    /// Removes and returns the bytes that are final: everything before the oldest reservoir
+    /// byte a later frame may still fill (`all`: everything, at the end of the stream).
+    mutating func take(all: Bool) -> [UInt8] {
+        let end = all ? output.count : (free.first ?? outputBase + output.count) - outputBase
+        let done = Array(output[..<end])
+        output.removeFirst(end)
+        outputBase += end
+        return done
     }
 }

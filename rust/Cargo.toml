@@ -3,6 +3,7 @@ name = "mp3enc"
 version = "0.1.0"
 edition = "2021"
 description = "MPEG-1 Layer III encoder (std only)"
+license = "MIT"
 
 [lib]
 name = "mp3enc"

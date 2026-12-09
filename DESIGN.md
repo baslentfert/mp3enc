@@ -412,7 +412,7 @@ sfbLong[21]·fs/1152 = 7250 Hz at 16 kHz, 9990 at 22.05, 11250 at 24 — at 16 k
 0.12 ODG worse than 7000.
 
 **Bands**: table index 3 = 22.05 kHz, 4 = 24 kHz, 5 = 16 kHz (`sfbLong` / `sfbShort` rows 3..5,
-ISO 13818-3 Table B.2, identical to FFmpeg's band_size_long/short):
+ISO 13818-3 Table B.2):
 ```
 long 22050/16000: 0 6 12 18 24 30 36 44 54 66 80 96 116 140 168 200 238 284 336 396 464 522 576
 long 24000:       0 6 12 18 24 30 36 44 54 66 80 96 114 136 162 194 232 278 332 394 464 540 576

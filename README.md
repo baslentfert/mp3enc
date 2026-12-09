@@ -73,7 +73,14 @@ laat bewust ruis toe waar je die niet hoort.
 ### Resultaten vs LAME 3.100
 
 PEAQ (GstPEAQ, ODG: 0 = onhoorbaar … −4 = zeer storend) op 16 EBU SQAM-fragmenten die niet
-voor het afstemmen zijn gebruikt. Swift en Rust geven (vrijwel) identieke uitvoer; Go is bit-identiek aan Rust.
+voor het afstemmen zijn gebruikt. Swift geeft (vrijwel) identieke uitvoer als Rust; Go, Kotlin, C++ en C# zijn
+bit-identiek aan Rust.
+
+**Lees dit als een meting, niet als een eindoordeel.** PEAQ is een rekenmodel van het gehoor, de encoder
+is erop afgestemd, en de testset is klein (vooral solo-instrumenten en spraak). Daarmee is aangetoond dat
+de encoder op deze maat gelijkwaardig is aan LAME, niet dat hij beter klinkt; dat vraagt een blinde
+luistertest op breder materiaal. PEAQ is bij lage bitrates bovendien minder betrouwbaar en beloont daar
+een smallere bandbreedte.
 
 | modus | deze encoder | LAME |
 |---|---|---|
@@ -102,7 +109,15 @@ voor het afstemmen zijn gebruikt. Swift en Rust geven (vrijwel) identieke uitvoe
 | V8 | −1.70 @ 67 | −1.86 @ 66 |
 | V9 | −2.04 @ 51 | −2.26 @ 50 |
 
-CBR 96–128 kbps en V5 coderen op 32 kHz; CBR ≤ 80 kbps en V6–V9 als MPEG-2 LSF op 16–24 kHz. Bij 192/224 kbps ligt LAME nog ±0.05 voor; alle andere standen scoren gelijk of beter.
+CBR 96–128 kbps en V5 coderen op 32 kHz; CBR ≤ 80 kbps en V6–V9 als MPEG-2 LSF op 16–24 kHz. Bij 192/224 kbps ligt LAME nog ±0.05 voor; alle andere standen scoren op PEAQ gelijk of hoger.
+
+**Testmateriaal en meetgereedschap zitten niet in deze repo** (`testdata/` en `third_party/` staan in
+`.gitignore`):
+- EBU SQAM (Tech 3253) haal je zelf bij de EBU; de licentie staat alleen niet-commercieel onderzoek toe,
+  dus het mag niet worden meegeleverd. De verdeling over afstemmen en meten staat in
+  `tools/sqam_split/` (kopieer naar `out/`; de fragmenten als WAV in `testdata/corpus/`).
+- PEAQ: [GstPEAQ](https://github.com/HSU-ANT/gstpeaq) (GPL), zelf te bouwen in `third_party/peaq-bin/`.
+- LAME 3.100 voor de vergelijking: de `lame`-CLI (bijv. via Homebrew).
 
 Afstemmen: `tools/tune.py` (coördinaatzoektocht op PEAQ, met aparte testset), `tools/peaq_score.py`, `tools/sweep.py` (alle standen vs LAME).
 
@@ -111,7 +126,14 @@ Snelheid (release, Apple Silicon, stereo): Swift ±150×, Rust ±250×, Go en Ko
 
 ## Mappen
 
-- `tools/gentables.py` genereert de tabellen uit de standaard (Huffman, schaalfactorbanden,
-  analysevenster) voor alle talen, uit `reference/` (shine- en FFmpeg-bronnen). Voor Go
-  ook de tabellen met libm-waarden (cosinussen, machten, gehoordrempel), zodat die bit-gelijk zijn aan Rust.
-- `reference/` bevat alleen bronmateriaal voor de tabellen; het wordt niet meegecompileerd.
+- `tools/gentables.py` genereert de tabellen voor alle talen uit `tools/iso_tables.json`: de
+  getallentabellen van ISO/IEC 11172-3 en 13818-3 (Huffman-codes, schaalfactorbanden,
+  analysevenster). Voor Go ook de tabellen met libm-waarden (cosinussen, machten, gehoordrempel),
+  zodat die bit-gelijk zijn aan Rust.
+
+## Licentie
+
+MIT, zie [LICENSE](LICENSE). Geen code van LAME, shine of FFmpeg; de constante tabellen komen uit de
+ISO/IEC-standaarden (`tools/iso_tables.json`). De MP3-patenten zijn verlopen.
+
+Dit is een hobby-/onderzoeksproject: zoals het is, zonder belofte van onderhoud of ondersteuning.

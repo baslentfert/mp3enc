@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Generate the ISO 11172-3 constant tables for the Swift, Rust, Go, Kotlin, C++ and C# encoders.
 
-Sources (in ../reference): shine's huffman.c / tables.c and FFmpeg's
-mpegaudiodsp_data.c (exact integer synthesis window). Run from anywhere:
+Source: tools/iso_tables.json — the numeric tables of ISO/IEC 11172-3 Annex B (Huffman code
+tables, scalefactor bands, the integer synthesis window D[0..256]) and ISO/IEC 13818-3
+(scalefactor bands for 22.05/24/16 kHz). Run from anywhere:
     python3 tools/gentables.py
 
 The Go file additionally holds libm-derived tables (filterbank / MDCT cosines, quantizer powers,
@@ -11,61 +12,25 @@ Python's math module, using exactly the expressions of the Rust code, so the Go 
 are bit-identical to the ones Rust computes at run time (Go's math package differs from libm in
 the last bit for a few percent of arguments).
 """
-import math, os, re
+import json, math, os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-REF = os.path.join(ROOT, "reference")
+with open(os.path.join(ROOT, "tools", "iso_tables.json")) as f:
+    ISO = json.load(f)
 
-def read(name):
-    with open(os.path.join(REF, name)) as f:
-        return f.read()
-
-def c_array(src, name):
-    m = re.search(r"\b" + re.escape(name) + r"\s*(?:\[[^\]]*\]\s*)+=\s*\{(.*?)\};", src, re.S)
-    if not m:
-        raise SystemExit("array not found: " + name)
-    body = re.sub(r"/\*.*?\*/", "", m.group(1), flags=re.S)
-    return [int(x) for x in re.findall(r"-?\d+", body)]
-
-huff = read("huffman.c")
-# (xlen, linbits, code-table name or None)
-layout = {
-    1: (2, 0, "t1"), 2: (3, 0, "t2"), 3: (3, 0, "t3"), 5: (4, 0, "t5"), 6: (4, 0, "t6"),
-    7: (6, 0, "t7"), 8: (6, 0, "t8"), 9: (6, 0, "t9"), 10: (8, 0, "t10"), 11: (8, 0, "t11"),
-    12: (8, 0, "t12"), 13: (16, 0, "t13"), 15: (16, 0, "t15"),
-    16: (16, 1, "t16"), 17: (16, 2, "t16"), 18: (16, 3, "t16"), 19: (16, 4, "t16"),
-    20: (16, 6, "t16"), 21: (16, 8, "t16"), 22: (16, 10, "t16"), 23: (16, 13, "t16"),
-    24: (16, 4, "t24"), 25: (16, 5, "t24"), 26: (16, 6, "t24"), 27: (16, 7, "t24"),
-    28: (16, 8, "t24"), 29: (16, 9, "t24"), 30: (16, 11, "t24"), 31: (16, 13, "t24"),
-    32: (1, 0, "t32"), 33: (1, 0, "t33"),
-}
 tables = []
-for i in range(34):
-    if i not in layout:
-        tables.append((0, 0, [], []))
-        continue
-    xlen, lin, nm = layout[i]
-    codes = c_array(huff, nm + "HB")
-    lens = c_array(huff, nm + "l")
-    n = 16 if i >= 32 else xlen * xlen
-    assert len(codes) == n and len(lens) == n, (i, len(codes), len(lens))
+for t in ISO["huffman"]:
+    codes, lens = t["codes"], t["lens"]
     # Sanity: every code fits in its length.
     for c, l in zip(codes, lens):
-        assert c < (1 << l), (i, c, l)
-    tables.append((xlen, lin, codes, lens))
+        assert c < (1 << l), (t["index"], c, l)
+    tables.append((t["xlen"], t["linbits"], codes, lens))
+assert len(tables) == 34
 
-tab = read("tables.c")
-sfb_long = c_array(tab, "shine_scale_fact_band_index")
-sfb_short = c_array(tab, "shine_scale_fact_band_index_short")
-assert len(sfb_long) == 9 * 23 and len(sfb_short) == 9 * 14
-sfb_long = [sfb_long[i * 23:(i + 1) * 23] for i in range(9)]
-sfb_short = [sfb_short[i * 14:(i + 1) * 14] for i in range(9)]
-# Correct MPEG-2 short tables (ISO 13818-3 B.2) in case shine's rows differ.
-sfb_short[3] = [0, 4, 8, 12, 18, 24, 32, 42, 56, 74, 100, 132, 174, 192]
-sfb_short[4] = [0, 4, 8, 12, 18, 26, 36, 48, 62, 80, 104, 136, 180, 192]
-sfb_short[5] = [0, 4, 8, 12, 18, 26, 36, 48, 62, 80, 104, 134, 174, 192]
+sfb_long, sfb_short = ISO["sfb_long"], ISO["sfb_short"]
+assert len(sfb_long) == 9 and len(sfb_short) == 9
 
-ff = c_array(read("mpegaudiodsp_data.c"), "ff_mpa_enwindow")
+ff = ISO["window_d"]
 assert len(ff) == 257
 D = [0] * 512
 for i in range(257):

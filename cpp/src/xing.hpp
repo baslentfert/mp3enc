@@ -8,8 +8,9 @@
 
 namespace mp3enc {
 
-/// CRC-16/ARC (reflected poly 0xA001, init 0).
-std::uint16_t crc16_arc(std::span<const std::uint8_t> data);
+/// CRC-16/ARC (reflected poly 0xA001, init 0); pass the previous result as `crc` to continue
+/// over data that arrives in pieces.
+std::uint16_t crc16_arc(std::span<const std::uint8_t> data, std::uint16_t crc = 0);
 
 struct TagInfo {
     bool vbr = false;

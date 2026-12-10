@@ -1,5 +1,6 @@
-//! Bit-reservoir stream writer (DESIGN §8): the whole stream is kept in memory and each
-//! frame's main data first fills the free bytes left in earlier frames' main-data slots.
+//! Bit-reservoir stream writer (DESIGN §8): each frame's main data first fills the free bytes
+//! left in earlier frames' main-data slots. Bytes stay in `out` until `take` hands them out;
+//! offsets are absolute (counted from the start of the stream).
 
 use std::collections::VecDeque;
 
@@ -10,10 +11,12 @@ pub const RESV_MAX_LSF: usize = 255;
 
 #[derive(Default)]
 pub struct StreamWriter {
+    /// Bytes not yet taken, starting at stream offset `base`.
     pub out: Vec<u8>,
-    /// Free main-data byte positions in `out`, oldest first.
+    pub base: usize,
+    /// Free main-data byte positions (stream offsets), oldest first.
     free: VecDeque<usize>,
-    /// Start offset of every audio frame in `out`.
+    /// Stream offset of every audio frame.
     pub frame_offsets: Vec<usize>,
     /// Reservoir cap (largest main_data_begin).
     max: usize,
@@ -44,7 +47,7 @@ impl StreamWriter {
             self.free.len(),
             slot
         );
-        self.frame_offsets.push(self.out.len());
+        self.frame_offsets.push(self.base + self.out.len());
         self.out.extend_from_slice(head);
         let slot_start = self.out.len();
         self.out.resize(slot_start + slot, 0);
@@ -52,14 +55,24 @@ impl StreamWriter {
         let in_resv = main.len().min(self.free.len());
         for &b in &main[..in_resv] {
             let p = self.free.pop_front().unwrap();
-            self.out[p] = b;
+            self.out[p - self.base] = b;
         }
         let rest = &main[in_resv..];
         self.out[slot_start..slot_start + rest.len()].copy_from_slice(rest);
-        self.free.extend(slot_start + rest.len()..slot_start + slot);
+        let abs = self.base + slot_start;
+        self.free.extend(abs + rest.len()..abs + slot);
         while self.free.len() > self.max {
             self.free.pop_front(); // stays zero (ancillary data)
         }
+    }
+
+    /// Removes and returns the bytes that are final: everything before the oldest reservoir
+    /// byte a later frame may still fill (`all`: everything, at the end of the stream).
+    pub fn take(&mut self, all: bool) -> Vec<u8> {
+        let end = if all { self.out.len() } else { self.free.front().map_or(self.out.len(), |&p| p - self.base) };
+        self.base += end;
+        let rest = self.out.split_off(end);
+        std::mem::replace(&mut self.out, rest)
     }
 }
 
@@ -75,5 +88,11 @@ mod tests {
         w.push_frame(&[0xBB], &[3, 4, 5, 6, 7], 4);
         assert_eq!(w.out, vec![0xAA, 1, 2, 3, 4, 0xBB, 5, 6, 7, 0]);
         assert_eq!(w.available(), 1);
+        // Byte 9 (offset 4 in the second slot) may still be filled: only 0..9 are final.
+        assert_eq!(w.take(false), vec![0xAA, 1, 2, 3, 4, 0xBB, 5, 6, 7]);
+        w.push_frame(&[0xCC], &[8, 9], 2);
+        assert_eq!(w.frame_offsets, vec![0, 5, 10]);
+        assert_eq!(w.take(true), vec![8, 0xCC, 9, 0]);
+        assert!(w.take(true).is_empty());
     }
 }

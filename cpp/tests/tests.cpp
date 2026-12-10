@@ -7,6 +7,7 @@
 #include <functional>
 #include <limits>
 #include <numbers>
+#include <random>
 #include <span>
 #include <string>
 #include <tuple>
@@ -113,6 +114,15 @@ TEST(reservoir_fills_previous_slots) {
     w.push_frame(h2, m2, 4);
     CHECK((w.out == std::vector<std::uint8_t>{0xAA, 1, 2, 3, 4, 0xBB, 5, 6, 7, 0}));
     CHECK(w.available() == 1);
+    // Only the bytes before the free reservoir byte are final; offsets stay absolute.
+    CHECK((w.take(false) == std::vector<std::uint8_t>{0xAA, 1, 2, 3, 4, 0xBB, 5, 6, 7}));
+    CHECK(w.base() == 9);
+    const std::array<std::uint8_t, 1> h3{0xCC};
+    const std::array<std::uint8_t, 2> m3{8, 9};
+    w.push_frame(h3, m3, 2);
+    CHECK((w.frame_offsets == std::vector<std::size_t>{0, 5, 10}));
+    CHECK((w.take(true) == std::vector<std::uint8_t>{8, 0xCC, 9, 0}));
+    CHECK(w.out.empty() && w.base() == 13);
 }
 
 // ---- xing.rs ----
@@ -319,6 +329,26 @@ TEST(resample_keeps_a_passband_tone_in_place) {
     }
 }
 
+TEST(resampler_streams_bit_identically) {
+    std::vector<double> x(20000);
+    for (std::size_t i = 0; i < x.size(); ++i) x[i] = std::round(8000.0 * std::sin(0.05 * static_cast<double>(i)));
+    for (const auto [from, to] : {std::pair<std::uint32_t, std::uint32_t>{44100, 32000}, {48000, 16000}, {44100, 22050}}) {
+        const auto whole = resample(x, from, to, 7000.0);
+        Resampler r(from, to, 7000.0);
+        std::vector<double> y;
+        std::size_t pos = 0;
+        for (std::size_t k = 0; pos < x.size(); ++k) {
+            const std::size_t len = std::min<std::size_t>(x.size() - pos, std::array<std::size_t, 5>{0, 1, 33, 577, 4000}[k % 5]);
+            const auto part = r.process(std::span(x).subspan(pos, len));
+            y.insert(y.end(), part.begin(), part.end());
+            pos += len;
+        }
+        const auto tail = r.finish();
+        y.insert(y.end(), tail.begin(), tail.end());
+        CHECK(y == whole);
+    }
+}
+
 // ---- wav.rs ----
 
 std::vector<std::uint8_t> wav(std::uint16_t tag, std::uint16_t ch, std::uint16_t bits, const std::vector<std::uint8_t>& payload) {
@@ -493,6 +523,139 @@ TEST(mpeg1_stream_walks) {
     }
 }
 
+// ---- streaming ----
+
+/// Tones with clicks every 0.3 s (short blocks) and a silent stretch.
+Audio clicky(std::uint32_t fs, std::size_t n) {
+    Audio a{.sample_rate = fs, .channels = {}};
+    for (const double f : {440.0, 1250.0}) {
+        std::vector<float> v(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            if (i > fs / 2 && i < fs) continue;
+            const double click = i % (fs * 3 / 10) < 40 ? 20000.0 : 0.0;
+            v[i] = to_f32(6000.0 * std::sin(2.0 * std::numbers::pi * f * static_cast<double>(i) / static_cast<double>(fs)) + click);
+        }
+        a.channels.push_back(std::move(v));
+    }
+    return a;
+}
+
+/// Feeding the stream encoder in pieces of any size (0 and 1 included) gives the same bytes as
+/// one call: resampling, LSF, mono downmix, attacks across piece boundaries, no tag, mono input.
+TEST(streaming_matches_whole) {
+    const std::uint32_t fs = 44100;
+    const std::size_t n = fs * 3 / 2;
+    const Audio stereo = clicky(fs, n);
+    struct Case {
+        RateMode rate;
+        ChannelMode mode;
+        bool tag;
+        bool mono_input;
+    };
+    const std::vector<Case> cases{{Vbr{2}, ChannelMode::Joint, true, false},  {Cbr{128}, ChannelMode::Joint, true, false},
+                                  {Cbr{32}, ChannelMode::Joint, true, false}, {Vbr{7}, ChannelMode::Mono, true, false},
+                                  {Cbr{320}, ChannelMode::Stereo, false, false}, {Vbr{2}, ChannelMode::Joint, true, true}};
+    std::mt19937 rng(12345);
+    constexpr std::array<std::size_t, 7> sizes{0, 1, 575, 577, 1152, 4000, 30000};
+    for (const Case& c : cases) {
+        Config cfg;
+        cfg.rate = c.rate;
+        cfg.channel_mode = c.mode;
+        cfg.write_tag = c.tag;
+        Audio audio = stereo;
+        if (c.mono_input) audio.channels.pop_back();
+        const Encoded whole = encode(audio, cfg);
+        for (int round = 0; round < 2; ++round) {
+            StreamEncoder s(fs, audio.channels.size(), cfg);
+            std::vector<std::uint8_t> out;
+            std::size_t pos = 0;
+            while (pos < n) {
+                const std::size_t len = std::min(n - pos, sizes[rng() % sizes.size()]);
+                const std::span<const float> l = std::span(audio.channels[0]).subspan(pos, len);
+                const std::span<const float> r =
+                    c.mono_input ? std::span<const float>{} : std::span<const float>(audio.channels[1]).subspan(pos, len);
+                const auto part = s.encode(l, r);
+                out.insert(out.end(), part.begin(), part.end());
+                pos += len;
+            }
+            CHECK(!s.tag_frame());
+            const auto tail = s.finish();
+            out.insert(out.end(), tail.begin(), tail.end());
+            const auto tag = s.tag_frame();
+            CHECK(tag.has_value() == c.tag);
+            if (tag) std::copy(tag->begin(), tag->end(), out.begin());
+            CHECK_MSG(out == whole.bytes, std::to_string(out.size()) + " vs " + std::to_string(whole.bytes.size()));
+            CHECK(s.stats().frames == whole.frames);
+            CHECK(s.stats().bytes == whole.bytes.size());
+            CHECK(s.stats().sample_rate == whole.sample_rate);
+            CHECK(s.finished());
+        }
+        // The expected coded rates: 128 kbps resampled to 32 kHz, 32 kbps as LSF at 16 kHz.
+        if (std::holds_alternative<Cbr>(c.rate) && std::get<Cbr>(c.rate).kbps == 128) CHECK(whole.sample_rate == 32000);
+        if (std::holds_alternative<Cbr>(c.rate) && std::get<Cbr>(c.rate).kbps == 32) CHECK(whole.sample_rate == 16000);
+    }
+}
+
+/// Bytes come out while encoding, not only at the end.
+TEST(streaming_emits_early) {
+    Config cfg;
+    cfg.rate = Cbr{64};
+    StreamEncoder s(22050, 1, cfg);
+    std::vector<float> second(22050);
+    for (std::size_t i = 0; i < second.size(); ++i) second[i] = to_f32(8000.0 * std::sin(static_cast<double>(i) * 0.1));
+    std::size_t early = 0;
+    for (int i = 0; i < 5; ++i) early += s.encode(second).size();
+    const std::size_t rest = s.finish().size();
+    CHECK(early > 4 * 8000 * 4 / 5);  // ≈ 64 kbps × 5 s, minus what is still held
+    CHECK(early + rest == s.stats().bytes);
+}
+
+TEST(streaming_errors) {
+    const auto err = [](std::uint32_t fs, std::size_t ch, const Config& cfg) -> std::string {
+        try {
+            StreamEncoder s(fs, ch, cfg);
+        } catch (const Error& e) {
+            return e.what();
+        }
+        return {};
+    };
+    const auto batch_err = [](std::uint32_t fs, std::size_t ch, const Config& cfg) -> std::string {
+        try {
+            encode(Audio{.sample_rate = fs, .channels = std::vector<std::vector<float>>(ch, std::vector<float>(10))}, cfg);
+        } catch (const Error& e) {
+            return e.what();
+        }
+        return {};
+    };
+    for (const auto& [fs, ch, cfg] : {std::tuple{11025U, std::size_t{1}, Config{}}, std::tuple{44100U, std::size_t{3}, Config{}},
+                                      std::tuple{44100U, std::size_t{0}, Config{}}, std::tuple{44100U, std::size_t{2}, with(Cbr{100})},
+                                      std::tuple{44100U, std::size_t{2}, with(Vbr{10})},
+                                      std::tuple{22050U, std::size_t{2}, with(Cbr{320}, 22050)},
+                                      std::tuple{22050U, std::size_t{2}, with(Vbr{2}, 32000)}}) {
+        const std::string e = err(fs, ch, cfg);
+        CHECK(!e.empty());
+        CHECK_MSG(e == batch_err(fs, ch, cfg), e);
+    }
+    StreamEncoder s(44100, 2, Config{});
+    const std::vector<float> a(10);
+    const std::vector<float> b(9);
+    bool threw = false;
+    try {
+        s.encode(a, b);
+    } catch (const std::invalid_argument&) {
+        threw = true;
+    }
+    CHECK(threw);
+    s.finish();
+    threw = false;
+    try {
+        s.finish();
+    } catch (const std::logic_error&) {
+        threw = true;
+    }
+    CHECK(threw);
+}
+
 // ---- ffi.rs ----
 
 TEST(c_abi) {
@@ -510,6 +673,40 @@ TEST(c_abi) {
     CHECK(msg.starts_with("sample rate 11025 Hz not supported"));
     mp3_free_f32(l, n);
     mp3_free_f32(r, n);
+}
+
+TEST(c_abi_stream) {
+    const Audio a = tone(44100, 0.7);
+    const std::size_t n = a.size();
+    mp3_stream* s = mp3_stream_create(44100, 2, 1, 2, 0);
+    CHECK(s != nullptr);
+    if (s == nullptr) return;
+    std::vector<std::uint8_t> out;
+    const auto take = [&] { out.insert(out.end(), mp3_stream_result_ptr(s), mp3_stream_result_ptr(s) + mp3_stream_result_len(s)); };
+    CHECK(mp3_stream_tag_frame(s) == 1);  // before finish
+    for (std::size_t pos = 0; pos < n; pos += 3000) {
+        const std::size_t len = std::min<std::size_t>(3000, n - pos);
+        CHECK(mp3_stream_encode(s, a.channels[0].data() + pos, a.channels[1].data() + pos, len) == 0);
+        take();
+    }
+    CHECK(mp3_stream_encode(s, nullptr, nullptr, 0) == 0);
+    CHECK(mp3_stream_result_len(s) == 0);
+    CHECK(mp3_stream_encode(s, a.channels[0].data(), nullptr, 10) == 1);  // stereo needs right
+    CHECK(mp3_stream_finish(s) == 0);
+    take();
+    CHECK(mp3_stream_finish(s) == 1);
+    CHECK(mp3_stream_tag_frame(s) == 0);
+    const std::vector<std::uint8_t> tag(mp3_stream_result_ptr(s), mp3_stream_result_ptr(s) + mp3_stream_result_len(s));
+    CHECK(!tag.empty());
+    std::copy(tag.begin(), tag.end(), out.begin());
+    CHECK(out == encode(a, with(Vbr{2})).bytes);
+    mp3_stream_free(s);
+    mp3_stream_free(nullptr);
+
+    CHECK(mp3_stream_create(11025, 1, 1, 2, 0) == nullptr);
+    const std::string msg(mp3_result_ptr(), mp3_result_ptr() + mp3_result_len());
+    CHECK(msg.starts_with("sample rate 11025 Hz not supported"));
+    CHECK(mp3_stream_create(44100, 3, 1, 2, 0) == nullptr);
 }
 
 }  // namespace

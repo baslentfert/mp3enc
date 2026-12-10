@@ -19,14 +19,14 @@ const n = data.length / 2 / ch;
 const bufs = [];
 for (let c = 0; c < ch; c++) {
   const p = ex.mp3_alloc_f32(n);
-  const view = new Float32Array(ex.memory.buffer, p, n);
+  const view = new Float32Array(ex.memory.buffer, p >>> 0, n);
   for (let i = 0; i < n; i++) view[i] = data.readInt16LE((i * ch + c) * 2);
   bufs.push(p);
 }
 const t0 = performance.now();
 const rc = ex.mp3_encode(bufs[0], ch > 1 ? bufs[1] : 0, n, sr, Number(vbr), Number(value), 0);
 const dt = (performance.now() - t0) / 1000;
-const res = new Uint8Array(ex.memory.buffer, ex.mp3_result_ptr(), ex.mp3_result_len()).slice();
+const res = new Uint8Array(ex.memory.buffer, ex.mp3_result_ptr() >>> 0, ex.mp3_result_len() >>> 0).slice();
 if (rc !== 0) { console.error("error:", new TextDecoder().decode(res)); process.exit(1); }
 writeFileSync(out, res);
 console.log(`${out}: ${res.length} bytes, ${(n / sr / dt).toFixed(1)}x realtime`);

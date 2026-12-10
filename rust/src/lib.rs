@@ -12,6 +12,7 @@ pub mod psy;
 pub mod quantize;
 pub mod reservoir;
 pub mod resample;
+pub mod stream;
 pub mod tables;
 pub mod tuning;
 pub mod wav;

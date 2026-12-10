@@ -42,16 +42,18 @@ public static class Xing
     }
 
     /// <summary>CRC-16/ARC (reflected poly 0xA001, init 0).</summary>
-    public static ushort Crc16Arc(ReadOnlySpan<byte> data)
+    public static ushort Crc16Arc(ReadOnlySpan<byte> data) => Crc16Arc(data, 0);
+
+    /// <summary>CRC-16/ARC continued from <paramref name="crc"/> (the CRC of the bytes before <paramref name="data"/>).</summary>
+    public static ushort Crc16Arc(ReadOnlySpan<byte> data, ushort crc)
     {
-        ushort crc = 0;
         var t = CrcTable;
         foreach (byte b in data) crc = (ushort)((crc >> 8) ^ t[(crc ^ b) & 0xFF]);
         return crc;
     }
 
     /// <summary>TOC from audio frame offsets (from file start) and total size.</summary>
-    public static byte[] Toc(List<int> frameOffsets, int total)
+    public static byte[] Toc(IReadOnlyList<long> frameOffsets, long total)
     {
         var t = new byte[100];
         int n = frameOffsets.Count;

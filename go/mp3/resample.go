@@ -29,8 +29,22 @@ func besselI0(x float64) float64 {
 	return sum
 }
 
-// resample resamples one channel from `from` Hz to `to` Hz (to < from), lowpass at cutoff Hz.
-func resample(x []float64, from, to uint32, cutoff float64) []float64 {
+// resampler is the streaming form: process returns every output sample whose kernel lies
+// inside the input seen so far, finish the rest (input beyond the end counts as zero). The
+// output equals resample on the whole signal.
+type resampler struct {
+	up, down int
+	kernels  [][]float64
+	// Input still needed, starting at absolute index inBase; inCount samples received in all.
+	input   []float64
+	inBase  int
+	inCount int
+	// Next output sample.
+	next int
+}
+
+// newResampler converts from `from` Hz to `to` Hz (to < from), lowpass at cutoff Hz.
+func newResampler(from, to uint32, cutoff float64) *resampler {
 	g := gcd(from, to)
 	up, down := int(to/g), int(from/g)
 	fc := cutoff / float64(from) // normalized to the input rate
@@ -65,20 +79,58 @@ func resample(x []float64, from, to uint32, cutoff float64) []float64 {
 		}
 		kernels[p] = taps
 	}
-	nOut := (len(x)*up + down - 1) / down
-	out := make([]float64, nOut)
-	for m := 0; m < nOut; m++ {
-		pos := m * down // in units of 1/up input samples
-		i0, p := pos/up, pos%up
-		k := kernels[p]
+	return &resampler{up: up, down: down, kernels: kernels}
+}
+
+// process adds input and returns the output samples that are complete.
+func (r *resampler) process(x []float64) []float64 {
+	r.input = append(r.input, x...)
+	r.inCount += len(x)
+	// Output m is complete once its last tap ⌊m·down/up⌋ + HALF is inside the input:
+	// m·down/up ≤ k ⇔ m < ⌈(k+1)·up/down⌉.
+	k := r.inCount - 1 - resHalf
+	end := 0
+	if k >= 0 {
+		end = ((k+1)*r.up + r.down - 1) / r.down
+	}
+	return r.produce(end)
+}
+
+// finish returns the remaining output.
+func (r *resampler) finish() []float64 {
+	return r.produce((r.inCount*r.up + r.down - 1) / r.down)
+}
+
+func (r *resampler) produce(end int) []float64 {
+	if end <= r.next {
+		return nil
+	}
+	out := make([]float64, end-r.next)
+	for m := r.next; m < end; m++ {
+		pos := m * r.down // in units of 1/up input samples
+		i0, p := pos/r.up, pos%r.up
+		k := r.kernels[p]
 		acc := 0.0
 		for j, h := range k {
 			idx := i0 + j - (resHalf - 1)
-			if idx >= 0 && idx < len(x) {
-				acc += float64(x[idx] * h)
+			if idx >= 0 && idx < r.inCount {
+				acc += float64(r.input[idx-r.inBase] * h)
 			}
 		}
-		out[m] = acc
+		out[m-r.next] = acc
+	}
+	r.next = end
+	// Drop input no later output reaches.
+	if keep := r.next*r.down/r.up - (resHalf - 1); keep-r.inBase > 16384 {
+		n := keep - r.inBase
+		r.input = r.input[:copy(r.input, r.input[n:])]
+		r.inBase = keep
 	}
 	return out
+}
+
+// resample resamples one whole channel from `from` Hz to `to` Hz (to < from), lowpass at cutoff Hz.
+func resample(x []float64, from, to uint32, cutoff float64) []float64 {
+	r := newResampler(from, to, cutoff)
+	return append(r.process(x), r.finish()...)
 }

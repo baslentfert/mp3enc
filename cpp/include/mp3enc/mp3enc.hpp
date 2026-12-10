@@ -4,7 +4,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <variant>
@@ -63,8 +65,56 @@ struct Encoded {
 inline constexpr float SAMPLE_LIMIT = 2'097'152.0f;
 
 /// Encode audio to a complete MP3 stream (Xing/Info + LAME tag frame first unless disabled).
-/// Throws Error.
+/// Throws Error. A wrapper around StreamEncoder (same bytes).
 Encoded encode(const Audio& audio, const Config& cfg);
+
+struct StreamStats {
+    /// Audio frames encoded so far (excluding the tag frame).
+    std::size_t frames = 0;
+    /// Bytes returned so far by encode() and finish().
+    std::size_t bytes = 0;
+    /// Samples per channel received at the coded sample rate (after resampling).
+    std::size_t samples = 0;
+    double lowpass = 0.0;
+    /// Coded sample rate.
+    std::uint32_t sample_rate = 0;
+};
+
+/// Streaming encoder: feed PCM in pieces of any length and get the MP3 bytes that are final so
+/// far. The concatenated output (with the tag frame written over its start) is byte-identical
+/// to encode() on the whole signal; memory stays a few frames of PCM plus one offset per frame.
+///
+/// With `write_tag`, the stream starts with an empty frame; after finish(), tag_frame() returns
+/// the Xing/LAME frame of the same size to write over it.
+class StreamEncoder {
+public:
+    /// `sample_rate` and `channels` (1 or 2) of the input. Throws Error exactly as encode()
+    /// does for the same rate, channel count and config.
+    StreamEncoder(std::uint32_t sample_rate, std::size_t channels, const Config& cfg);
+    ~StreamEncoder();
+    StreamEncoder(StreamEncoder&&) noexcept;
+    StreamEncoder& operator=(StreamEncoder&&) noexcept;
+    StreamEncoder(const StreamEncoder&) = delete;
+    StreamEncoder& operator=(const StreamEncoder&) = delete;
+
+    /// Adds samples in int16 units (any length, 0 included) and returns the bytes that are
+    /// complete (possibly none). Mono input: `right` must be empty; stereo input: `right` has
+    /// the length of `left` (std::invalid_argument otherwise). std::logic_error after finish().
+    std::vector<std::uint8_t> encode(std::span<const float> left, std::span<const float> right = {});
+    /// Encodes the rest (resampler tail, pipeline lag) and returns the last bytes.
+    /// std::logic_error when called twice.
+    std::vector<std::uint8_t> finish();
+    /// The Xing/Info + LAME frame to write over the first frame of the stream; nullopt before
+    /// finish() or without `write_tag`.
+    [[nodiscard]] std::optional<std::vector<std::uint8_t>> tag_frame() const;
+    [[nodiscard]] StreamStats stats() const;
+    /// finish() has been called.
+    [[nodiscard]] bool finished() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
 
 /// WAV reader: PCM 8/16/24/32-bit int, 32/64-bit float, WAVE_FORMAT_EXTENSIBLE. Throws Error.
 Audio read_wav_file(const std::string& path);

@@ -31,20 +31,26 @@ public object Xing {
         }
     }
 
-    /** CRC-16/ARC (reflected poly 0xA001, init 0) over `data[from until to]`. */
-    public fun crc16Arc(data: ByteArray, from: Int = 0, to: Int = data.size): Int {
-        var crc = 0
+    /**
+     * CRC-16/ARC (reflected poly 0xA001, init 0) over `data[from until to]`; pass the CRC of the
+     * preceding bytes as `init` to continue it.
+     */
+    public fun crc16Arc(data: ByteArray, from: Int = 0, to: Int = data.size, init: Int = 0): Int {
+        var crc = init
         for (i in from until to) crc = (crc ushr 8) xor crcTable[(crc xor (data[i].toInt() and 0xFF)) and 0xFF]
         return crc
     }
 
     /** TOC from audio frame offsets (from file start) and total size. */
-    public fun toc(frameOffsets: List<Int>, total: Int): ByteArray {
+    public fun toc(frameOffsets: List<Int>, total: Int): ByteArray =
+        toc(frameOffsets.size, { frameOffsets[it].toLong() }, total.toLong())
+
+    /** TOC from `n` audio frames whose offsets (from file start) `offset` gives, and total size. */
+    public fun toc(n: Int, offset: (Int) -> Long, total: Long): ByteArray {
         val t = ByteArray(100)
-        val n = frameOffsets.size
         if (n == 0) return t
         for (i in 0 until 100) {
-            val off = frameOffsets[minOf(i.toLong() * n / 100, (n - 1).toLong()).toInt()]
+            val off = offset(minOf(i.toLong() * n / 100, (n - 1).toLong()).toInt())
             t[i] = minOf(256L * off / total, 255L).toByte()
         }
         return t

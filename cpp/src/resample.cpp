@@ -13,6 +13,8 @@ namespace {
 /// Taps on each side of the centre (input samples).
 constexpr std::size_t HALF = 32;
 constexpr double KAISER_BETA = 8.0;
+/// Input history is dropped in steps of at least this many samples.
+constexpr std::size_t TRIM_STEP = 16384;
 
 std::uint32_t gcd(std::uint32_t a, std::uint32_t b) { return b == 0 ? a : gcd(b, a % b); }
 
@@ -31,17 +33,16 @@ double bessel_i0(double x) {
 
 }  // namespace
 
-std::vector<double> resample(std::span<const double> x, std::uint32_t from, std::uint32_t to, double cutoff) {
+Resampler::Resampler(std::uint32_t from, std::uint32_t to, double cutoff) {
     constexpr double PI = std::numbers::pi;
     const std::uint32_t g = gcd(from, to);
-    const std::size_t up = to / g;
-    const std::size_t down = from / g;
+    up_ = to / g;
+    down_ = from / g;
     const double fc = cutoff / static_cast<double>(from);  // normalized to the input rate
     const double norm = bessel_i0(KAISER_BETA);
-    // Kernel per phase p (fraction p/up of an input sample), taps k = −HALF+1 ..= HALF.
-    std::vector<std::vector<double>> kernels(up);
-    for (std::size_t p = 0; p < up; ++p) {
-        const double frac = static_cast<double>(p) / static_cast<double>(up);
+    kernels_.resize(up_);
+    for (std::size_t p = 0; p < up_; ++p) {
+        const double frac = static_cast<double>(p) / static_cast<double>(up_);
         std::vector<double> taps(2 * HALF);
         for (std::size_t j = 0; j < 2 * HALF; ++j) {
             const double d = static_cast<double>(j) - (static_cast<double>(HALF) - 1.0) - frac;  // distance to the output instant
@@ -55,22 +56,53 @@ std::vector<double> resample(std::span<const double> x, std::uint32_t from, std:
         double s = -0.0;  // Rust f64 Sum starts at −0.0
         for (const double t : taps) s += t;
         for (double& t : taps) t /= s;
-        kernels[p] = std::move(taps);
+        kernels_[p] = std::move(taps);
     }
-    const std::size_t n_out = (x.size() * up + down - 1) / down;
-    std::vector<double> y(n_out);
-    for (std::size_t m = 0; m < n_out; ++m) {
-        const std::size_t pos = m * down;  // in units of 1/up input samples
-        const std::size_t i0 = pos / up;
-        const std::size_t p = pos % up;
-        const auto& k = kernels[p];
+}
+
+std::vector<double> Resampler::process(std::span<const double> x) {
+    input_.insert(input_.end(), x.begin(), x.end());
+    in_count_ += x.size();
+    // Output m is complete once its last tap ⌊m·down/up⌋ + HALF is inside the input, i.e. for
+    // m·down < (in_count − HALF)·up.
+    if (in_count_ <= HALF) return {};
+    return produce(((in_count_ - HALF) * up_ - 1) / down_ + 1);
+}
+
+std::vector<double> Resampler::finish() { return produce((in_count_ * up_ + down_ - 1) / down_); }
+
+std::vector<double> Resampler::produce(std::size_t end) {
+    if (end <= next_) return {};
+    std::vector<double> y(end - next_);
+    for (std::size_t m = next_; m < end; ++m) {
+        const std::size_t pos = m * down_;  // in units of 1/up input samples
+        const std::size_t i0 = pos / up_;
+        const std::size_t p = pos % up_;
+        const auto& k = kernels_[p];
         double acc = 0.0;
         for (std::size_t j = 0; j < k.size(); ++j) {
             const auto idx = static_cast<std::ptrdiff_t>(i0) + static_cast<std::ptrdiff_t>(j) - static_cast<std::ptrdiff_t>(HALF - 1);
-            if (idx >= 0 && static_cast<std::size_t>(idx) < x.size()) acc += x[static_cast<std::size_t>(idx)] * k[j];
+            if (idx >= 0 && static_cast<std::size_t>(idx) < in_count_)
+                acc += input_[static_cast<std::size_t>(idx) - in_base_] * k[j];
         }
-        y[m] = acc;
+        y[m - next_] = acc;
     }
+    next_ = end;
+    // Drop input no later output reaches (its first tap is ⌊next·down/up⌋ − HALF + 1).
+    const std::size_t first = next_ * down_ / up_;
+    if (first >= HALF - 1 && first - (HALF - 1) >= in_base_ + TRIM_STEP) {
+        const std::size_t keep = first - (HALF - 1);
+        input_.erase(input_.begin(), input_.begin() + static_cast<std::ptrdiff_t>(keep - in_base_));
+        in_base_ = keep;
+    }
+    return y;
+}
+
+std::vector<double> resample(std::span<const double> x, std::uint32_t from, std::uint32_t to, double cutoff) {
+    Resampler r(from, to, cutoff);
+    std::vector<double> y = r.process(x);
+    const std::vector<double> tail = r.finish();
+    y.insert(y.end(), tail.begin(), tail.end());
     return y;
 }
 

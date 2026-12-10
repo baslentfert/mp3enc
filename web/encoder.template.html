@@ -199,7 +199,7 @@
         const n = left.length;
         const put = (src) => {
           const p = ex.mp3_alloc_f32(n);
-          const dst = new Float32Array(ex.memory.buffer, p, n);
+          const dst = new Float32Array(ex.memory.buffer, p >>> 0, n);
           for (let i = 0; i < n; i++) dst[i] = src[i] * 32768;   // full scale → int16 units
           return p;
         };
@@ -208,7 +208,7 @@
         const t0 = performance.now();
         const rc = ex.mp3_encode(pl, pr, n, sampleRate, vbr, value, mode);
         const ms = performance.now() - t0;
-        const out = new Uint8Array(ex.memory.buffer, ex.mp3_result_ptr(), ex.mp3_result_len()).slice();
+        const out = new Uint8Array(ex.memory.buffer, ex.mp3_result_ptr() >>> 0, ex.mp3_result_len() >>> 0).slice();
         if (rc !== 0) throw new Error(new TextDecoder().decode(out));
         self.postMessage({ ok: true, mp3: out.buffer, ms }, [out.buffer]);
       } catch (err) {

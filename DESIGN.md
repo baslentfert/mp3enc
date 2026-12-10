@@ -344,9 +344,13 @@ Measure TOTAL_LAG once (encode a click, decode with `--no-tag` via ffmpeg, find 
 `end_pad = nFrames·1152 − start_pad − N`. Measured (Swift): **TOTAL_LAG = 1057** → start_pad = 528, no prepending needed.
 (MPEG-2 LSF: the same TOTAL_LAG and 529, with 576 instead of 1152 samples per frame, §12.)
 
-### Streaming (Swift `MP3StreamEncoder`)
+### Streaming
 
-`MP3Encoder.encode()` is a wrapper around the streaming encoder, so both give the same bytes.
+Every implementation has a stream encoder: Swift `MP3StreamEncoder`, Rust `stream::StreamEncoder`,
+Go `NewStreamEncoder`, Kotlin `Mp3StreamEncoder`, C++ `mp3enc::StreamEncoder` (C ABI `mp3_stream_*`),
+C# `Mp3StreamEncoder`. The batch encoder is a wrapper around it in each, so both give the same bytes.
+(Stereo input coded as mono with resampling: Swift downmixes and then resamples, the others resample
+each channel and then downmix — kept as it was, so every port stays byte-identical to itself.)
 The stream encoder keeps the frame loop's state between calls and works on a sliding PCM buffer:
 - Frame f is encoded once `576·ngr·(f+1) + 160` coded samples are in: its own granules plus the
   look-ahead attack detection needs (segments up to `576·(g+1) + 160`). Segment energies are

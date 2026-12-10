@@ -431,3 +431,114 @@ public class EncoderTests
         Assert.Throws<InvalidOperationException>(() => Tuning.FromSpec("nope=1"));
     }
 }
+
+public class StreamingTests
+{
+    /// <summary>
+    /// Feeding the stream encoder in pieces of any size (0 and 1 included) gives the same bytes as
+    /// the whole-signal encoder: resampling, LSF, mono downmix, attacks across piece boundaries, no tag.
+    /// </summary>
+    [Fact]
+    public void StreamingMatchesWhole()
+    {
+        const int fs = 44100, n = fs * 3 / 2;
+        // Tones with clicks every 0.3 s (short blocks) and a silent stretch.
+        float[] Ch(double f)
+        {
+            var c = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                if (i > fs / 2 && i < fs) continue;
+                double click = i % (fs * 3 / 10) < 40 ? 20000.0 : 0.0;
+                c[i] = (float)(6000.0 * Math.Sin(2.0 * Math.PI * f * i / fs) + click);
+            }
+            return c;
+        }
+        float[][] sig = [Ch(440.0), Ch(1250.0)];
+        var cases = new List<(Config Cfg, bool MonoInput)>
+        {
+            (new Config { Rate = RateMode.Vbr(2), ChannelMode = ChannelMode.Joint }, false),
+            (new Config { Rate = RateMode.Cbr(128), ChannelMode = ChannelMode.Joint }, false), // resampled to 32 kHz
+            (new Config { Rate = RateMode.Cbr(32), ChannelMode = ChannelMode.Joint }, false),  // LSF 16 kHz
+            (new Config { Rate = RateMode.Vbr(7), ChannelMode = ChannelMode.Mono }, false),
+            (new Config { Rate = RateMode.Cbr(320), ChannelMode = ChannelMode.Stereo, WriteTag = false }, false),
+            (new Config(), true),
+        };
+        int[] sizes = [0, 1, 575, 577, 1152, 4000, 30000];
+        var rng = new Random(12345);
+        foreach (var (cfg, monoInput) in cases)
+        {
+            float[][] channels = monoInput ? [sig[0]] : sig;
+            var whole = Encoder.Encode(new Audio { SampleRate = fs, Channels = channels }, cfg);
+
+            var stream = new Mp3StreamEncoder(fs, channels.Length, cfg);
+            var outBytes = new List<byte>();
+            int pos = 0;
+            while (pos < n)
+            {
+                int len = Math.Min(n - pos, sizes[rng.Next(sizes.Length)]);
+                var piece = channels.Select(c => c[pos..(pos + len)]).ToArray();
+                outBytes.AddRange(stream.Encode(piece));
+                pos += len;
+            }
+            outBytes.AddRange(stream.Finish());
+            var o = outBytes.ToArray();
+            var tag = stream.TagFrame();
+            tag?.CopyTo(o, 0);
+            string what = $"{cfg.Rate} {cfg.ChannelMode} mono={monoInput}";
+            Assert.True(whole.Bytes.AsSpan().SequenceEqual(o), what);
+            Assert.Equal(whole.Frames, stream.Stats.Frames);
+            Assert.Equal(whole.Bytes.Length, stream.Stats.Bytes);
+            Assert.Equal(cfg.WriteTag, tag != null);
+        }
+    }
+
+    /// <summary>Bytes come out while encoding, not only at the end.</summary>
+    [Fact]
+    public void StreamingEmitsEarly()
+    {
+        var stream = new Mp3StreamEncoder(22050, 1, new Config { Rate = RateMode.Cbr(64) });
+        var second = new float[22050];
+        for (int i = 0; i < second.Length; i++) second[i] = (float)(8000.0 * Math.Sin(i * 0.1));
+        long early = 0;
+        for (int i = 0; i < 5; i++) early += stream.Encode([second]).Length;
+        long rest = stream.Finish().Length;
+        Assert.True(early > 4 * 8000 * 4 / 5, $"early {early}"); // ≈ 64 kbps × 5 s, minus what is still held
+        Assert.Equal(early + rest, stream.Stats.Bytes);
+        Assert.Throws<InvalidOperationException>(() => stream.Encode([second]));
+    }
+
+    /// <summary>The stream encoder rejects what the batch encoder rejects, with the same message.</summary>
+    [Fact]
+    public void StreamingErrorsMatchBatch()
+    {
+        foreach (var (fs, nch, cfg) in new[]
+        {
+            (11025, 2, new Config()),
+            (44100, 3, new Config()),
+            (44100, 2, new Config { Rate = RateMode.Cbr(100) }),
+            (44100, 2, new Config { Rate = RateMode.Vbr(10) }),
+            (22050, 2, new Config { Rate = RateMode.Cbr(320) }),
+        })
+        {
+            var audio = new Audio { SampleRate = fs, Channels = Enumerable.Range(0, nch).Select(_ => new float[10]).ToArray() };
+            var a = Assert.Throws<EncoderException>(() => Encoder.Encode(audio, cfg));
+            var b = Assert.Throws<EncoderException>(() => new Mp3StreamEncoder(fs, nch, cfg));
+            Assert.Equal(a.Message, b.Message);
+        }
+    }
+
+    [Fact]
+    public void StreamingResamplerMatchesWhole()
+    {
+        var x = new double[20000];
+        for (int i = 0; i < x.Length; i++) x[i] = Math.Sin(i * 0.37) * 1000.0 + (i % 997 == 0 ? 5000.0 : 0.0);
+        var whole = Resampler.Resample(x, 48000, 32000, 15000.0);
+        var r = new Resampler(48000, 32000, 15000.0);
+        var got = new List<double>();
+        for (int pos = 0, step = 1; pos < x.Length; pos += step, step = step * 3 % 5003 + 1)
+            got.AddRange(r.Process(x.AsSpan(pos, Math.Min(step, x.Length - pos))));
+        got.AddRange(r.Finish());
+        Assert.Equal(whole, got.ToArray());
+    }
+}

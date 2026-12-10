@@ -44,7 +44,9 @@ swift/.build/release/mp3enc-swift -b 320 recording.wav recording.mp3
 swift/.build/release/mp3enc-swift -V 2 recording.wav recording.m4a     # AAC via macOS
 ```
 
-Streaming from Swift (memory stays a few frames; output identical to `MP3Encoder`):
+Every implementation can also stream: feed PCM in pieces, get MP3 bytes as soon as they are final,
+memory stays a few frames (Rust `StreamEncoder`, Go `NewStreamEncoder`, Kotlin/C# `Mp3StreamEncoder`,
+C++ `mp3enc::StreamEncoder` and C `mp3_stream_*`). In Swift:
 
 ```swift
 let enc = try MP3StreamEncoder(sampleRate: 44100, channels: 2, config: EncoderConfig())
@@ -79,6 +81,7 @@ python3 tools/gensignals.py                         # test signals → testdata/
 tools/encode_all.sh <encoder> out/<dir> [wavs]      # -b 128, -b 320, -V 0, -V 2, -V 5
 python3 tools/compare.py source.wav a.mp3 [b.mp3 …] # decodes with ffmpeg + mpg123: errors, alignment, SNR
 python3 tools/preecho.py out/…/castanets_mono_*.mp3
+tools/wasm_long_check.sh [minutes]                  # WASM (32-bit) vs native on a long signal
 ```
 
 `compare.py` should show `lag=+0 len +0` for every file (gapless is sample-exact) and no

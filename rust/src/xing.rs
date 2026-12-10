@@ -19,8 +19,13 @@ fn crc_table() -> &'static [u16; 256] {
 
 /// CRC-16/ARC (reflected poly 0xA001, init 0).
 pub fn crc16_arc(data: &[u8]) -> u16 {
+    crc16_arc_update(0, data)
+}
+
+/// Continues a CRC-16/ARC over more data: `crc16_arc(a ++ b) == crc16_arc_update(crc16_arc(a), b)`.
+pub fn crc16_arc_update(crc: u16, data: &[u8]) -> u16 {
     let t = crc_table();
-    data.iter().fold(0u16, |crc, &b| (crc >> 8) ^ t[((crc ^ b as u16) & 0xFF) as usize])
+    data.iter().fold(crc, |crc, &b| (crc >> 8) ^ t[((crc ^ b as u16) & 0xFF) as usize])
 }
 
 pub struct TagInfo {
@@ -52,7 +57,8 @@ pub fn toc(frame_offsets: &[usize], total: usize) -> [u8; 100] {
     }
     for (i, v) in t.iter_mut().enumerate() {
         let off = frame_offsets[(i * n / 100).min(n - 1)];
-        *v = (256 * off / total).min(255) as u8;
+        // u64: 256 · offset overflows a 32-bit usize (WebAssembly) above 16 MB.
+        *v = (256 * off as u64 / total as u64).min(255) as u8;
     }
     t
 }
@@ -101,5 +107,6 @@ mod tests {
     #[test]
     fn crc16_arc_check() {
         assert_eq!(crc16_arc(b"123456789"), 0xBB3D);
+        assert_eq!(crc16_arc_update(crc16_arc(b"1234"), b"56789"), 0xBB3D);
     }
 }

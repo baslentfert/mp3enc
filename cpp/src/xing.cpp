@@ -22,10 +22,10 @@ constexpr std::array<std::uint16_t, 256> CRC_TABLE = [] {
 
 }  // namespace
 
-std::uint16_t crc16_arc(std::span<const std::uint8_t> data) {
-    std::uint32_t crc = 0;
-    for (const std::uint8_t b : data) crc = (crc >> 8) ^ CRC_TABLE[(crc ^ b) & 0xFFU];
-    return static_cast<std::uint16_t>(crc);
+std::uint16_t crc16_arc(std::span<const std::uint8_t> data, std::uint16_t crc) {
+    std::uint32_t c = crc;
+    for (const std::uint8_t b : data) c = (c >> 8) ^ CRC_TABLE[(c ^ b) & 0xFFU];
+    return static_cast<std::uint16_t>(c);
 }
 
 std::array<std::uint8_t, 100> toc(std::span<const std::size_t> frame_offsets, std::size_t total) {

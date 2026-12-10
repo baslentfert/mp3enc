@@ -2,7 +2,9 @@ package mp3
 
 import (
 	"bytes"
+	"fmt"
 	"math"
+	"math/rand/v2"
 	"slices"
 	"testing"
 )
@@ -324,7 +326,7 @@ func TestHuffmanCountMatchesWrittenBits(t *testing.T) {
 // --- reservoir, block switching, CRC ---
 
 func TestReservoirFillsPreviousSlots(t *testing.T) {
-	w := newStreamWriter(0, resvMax)
+	w := newStreamWriter(nil, resvMax)
 	w.pushFrame([]byte{0xAA}, []byte{1, 2}, 4)
 	if w.available() != 2 {
 		t.Fatalf("available %d", w.available())
@@ -339,7 +341,7 @@ func TestReservoirFillsPreviousSlots(t *testing.T) {
 }
 
 func TestReservoirCap(t *testing.T) {
-	w := newStreamWriter(0, 3)
+	w := newStreamWriter(nil, 3)
 	w.pushFrame([]byte{0xAA}, nil, 6)
 	if w.available() != 3 {
 		t.Fatalf("available %d", w.available())
@@ -675,5 +677,146 @@ func TestFastMathMatchesSlowPath(t *testing.T) {
 		if c.got != c.want {
 			t.Errorf("got %v want %v", c.got, c.want)
 		}
+	}
+}
+
+// --- streaming ---
+
+// Feeding the stream encoder in pieces of any size (0 and 1 included) gives the same bytes as
+// one call: resampling, LSF, mono downmix, attacks across piece boundaries, no tag.
+func TestStreamingMatchesWhole(t *testing.T) {
+	rng := rand.New(rand.NewPCG(1, 2))
+	const fs, n = 44100, 44100 * 3 / 2
+	// Tones with clicks every 0.3 s (short blocks) and a silent stretch.
+	sig := make([][]float32, 2)
+	for c, f := range []float64{440, 1250} {
+		sig[c] = make([]float32, n)
+		for i := range sig[c] {
+			if i > fs/2 && i < fs {
+				continue
+			}
+			click := 0.0
+			if i%(fs*3/10) < 40 {
+				click = 20000
+			}
+			sig[c][i] = float32(6000*math.Sin(2*math.Pi*f*float64(i)/fs) + click)
+		}
+	}
+	type tc struct {
+		cfg  Config
+		mono bool
+	}
+	var cases []tc
+	for _, c := range []struct {
+		rate RateMode
+		mode ChannelMode
+		tag  bool
+	}{{VBR(2), Joint, true}, {CBR(128), Joint, true}, {CBR(32), Joint, true}, {VBR(7), Mono, true}, {CBR(320), Stereo, false}} {
+		cases = append(cases, tc{Config{Rate: c.rate, ChannelMode: c.mode, WriteTag: c.tag}, false})
+	}
+	cases = append(cases, tc{DefaultConfig(), true}) // mono input
+	sizes := []int{0, 1, 575, 577, 1152, 4000, 30000}
+	for _, c := range cases {
+		channels := sig
+		if c.mono {
+			channels = sig[:1]
+		}
+		whole, err := Encode(&Audio{SampleRate: fs, Channels: channels}, c.cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := NewStreamEncoder(fs, len(channels), c.cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []byte
+		for pos := 0; pos < n; {
+			ln := min(n-pos, sizes[rng.IntN(len(sizes))])
+			piece := make([][]float32, len(channels))
+			for i, ch := range channels {
+				piece[i] = ch[pos : pos+ln]
+			}
+			out = append(out, s.Encode(piece)...)
+			pos += ln
+		}
+		out = append(out, s.Finish()...)
+		tag := s.TagFrame()
+		if tag != nil {
+			copy(out, tag)
+		}
+		name := fmt.Sprintf("%+v mono=%v", c.cfg.Rate, c.mono)
+		if !bytes.Equal(out, whole.Bytes) {
+			t.Errorf("%s: streamed %d bytes differ from whole %d", name, len(out), len(whole.Bytes))
+		}
+		st := s.Stats()
+		if st.Frames != whole.Frames || st.Bytes != len(whole.Bytes) || st.SampleRate != whole.SampleRate {
+			t.Errorf("%s: stats %+v", name, st)
+		}
+		if (tag == nil) == c.cfg.WriteTag {
+			t.Errorf("%s: tag frame %v", name, tag != nil)
+		}
+		walk(t, out)
+	}
+}
+
+// Bytes come out while encoding, not only at the end.
+func TestStreamingEmitsEarly(t *testing.T) {
+	s, err := NewStreamEncoder(22050, 1, Config{Rate: CBR(64), WriteTag: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.TagFrame() != nil {
+		t.Error("tag frame before Finish")
+	}
+	second := make([]float32, 22050)
+	for i := range second {
+		second[i] = float32(8000 * math.Sin(float64(i)*0.1))
+	}
+	early := 0
+	for range 5 {
+		early += len(s.Encode([][]float32{second}))
+	}
+	rest := len(s.Finish())
+	if early <= 4*8000*4/5 { // ≈ 64 kbps × 5 s, minus what is still held
+		t.Errorf("only %d bytes before Finish", early)
+	}
+	if early+rest != s.Stats().Bytes {
+		t.Errorf("%d + %d != %d", early, rest, s.Stats().Bytes)
+	}
+}
+
+// The stream encoder rejects what Encode rejects, with the same errors.
+func TestStreamEncoderErrors(t *testing.T) {
+	for _, c := range []struct {
+		fs  uint32
+		ch  int
+		cfg Config
+	}{{11025, 1, DefaultConfig()}, {44100, 3, DefaultConfig()}, {44100, 0, DefaultConfig()},
+		{44100, 2, Config{Rate: CBR(100)}}, {44100, 2, Config{Rate: VBR(10)}}, {22050, 2, Config{Rate: CBR(320)}}} {
+		_, err := NewStreamEncoder(c.fs, c.ch, c.cfg)
+		_, werr := Encode(&Audio{SampleRate: c.fs, Channels: make([][]float32, c.ch)}, c.cfg)
+		if err == nil || werr == nil || err.Error() != werr.Error() {
+			t.Errorf("%+v: %v / %v", c, err, werr)
+		}
+	}
+}
+
+// The streaming resampler gives the same samples as the whole-signal one, in any pieces.
+func TestStreamingResampler(t *testing.T) {
+	x := make([]float64, 50000)
+	for i := range x {
+		x[i] = math.Sin(float64(i)*0.01) * 1000
+	}
+	want := resample(x, 48000, 32000, 15000)
+	r := newResampler(48000, 32000, 15000)
+	var got []float64
+	for pos, k := 0, 0; pos < len(x); k++ {
+		ln := min(len(x)-pos, []int{0, 1, 63, 64, 65, 1000, 20000}[k%7])
+		got = append(got, r.process(x[pos:pos+ln])...)
+		pos += ln
+	}
+	got = append(got, r.finish()...)
+	if !slices.Equal(got, want) {
+		t.Fatalf("streamed %d samples differ from %d", len(got), len(want))
 	}
 }

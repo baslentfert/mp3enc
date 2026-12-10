@@ -1,7 +1,9 @@
-// Bit-reservoir stream writer (DESIGN §8): the whole stream is kept in memory and each
-// frame's main data first fills the free bytes left in earlier frames' main-data slots.
+// Bit-reservoir stream writer (DESIGN §8): each frame's main data first fills the free bytes
+// left in earlier frames' main-data slots. Bytes stay in `out` until `take` hands them out;
+// offsets are absolute (counted from the start of the stream).
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -31,28 +33,43 @@ public:
         if (main.size() > free_.size() + slot)
             throw std::logic_error("main data " + std::to_string(main.size()) + " exceeds reservoir " +
                                    std::to_string(free_.size()) + " + slot " + std::to_string(slot));
-        frame_offsets.push_back(out.size());
+        frame_offsets.push_back(base_ + out.size());
         out.insert(out.end(), head.begin(), head.end());
-        const std::size_t slot_start = out.size();
+        const std::size_t slot_start = out.size();  // index into `out`
         out.resize(slot_start + slot, 0);
 
         const std::size_t in_resv = std::min(main.size(), free_.size());
         for (std::size_t i = 0; i < in_resv; ++i) {
-            out[free_.front()] = main[i];
+            out[free_.front() - base_] = main[i];
             free_.pop_front();
         }
         const auto rest = main.subspan(in_resv);
         std::copy(rest.begin(), rest.end(), out.begin() + static_cast<std::ptrdiff_t>(slot_start));
-        for (std::size_t p = slot_start + rest.size(); p < slot_start + slot; ++p) free_.push_back(p);
+        for (std::size_t p = slot_start + rest.size(); p < slot_start + slot; ++p) free_.push_back(base_ + p);
         while (free_.size() > max_) free_.pop_front();  // stays zero (ancillary data)
     }
 
+    /// Removes and returns the bytes that are final: everything before the oldest reservoir
+    /// byte a later frame may still fill (`all`: everything, at the end of the stream).
+    std::vector<std::uint8_t> take(bool all) {
+        const std::size_t end = all || free_.empty() ? out.size() : free_.front() - base_;
+        std::vector<std::uint8_t> done(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(end));
+        out.erase(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(end));
+        base_ += end;
+        return done;
+    }
+
+    /// Bytes not yet taken, starting at stream offset `base()`.
     std::vector<std::uint8_t> out;
-    /// Start offset of every audio frame in `out`.
+    /// Absolute start offset of every audio frame.
     std::vector<std::size_t> frame_offsets;
 
+    /// Stream offset of `out[0]`.
+    [[nodiscard]] std::size_t base() const { return base_; }
+
 private:
-    /// Free main-data byte positions in `out`, oldest first.
+    std::size_t base_ = 0;
+    /// Free main-data byte positions (absolute), oldest first.
     std::deque<std::size_t> free_;
     /// Reservoir cap (largest main_data_begin).
     std::size_t max_;

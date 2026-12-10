@@ -24,8 +24,10 @@ var crcTable = func() *[256]uint16 {
 }()
 
 // crc16ARC is CRC-16/ARC (reflected poly 0xA001, init 0).
-func crc16ARC(data []byte) uint16 {
-	var crc uint16
+func crc16ARC(data []byte) uint16 { return crc16Update(0, data) }
+
+// crc16Update continues a CRC-16/ARC over more data.
+func crc16Update(crc uint16, data []byte) uint16 {
 	for _, b := range data {
 		crc = (crc >> 8) ^ crcTable[(crc^uint16(b))&0xFF]
 	}

@@ -189,30 +189,43 @@
   let source = null;           // { name, left, right (or null), seconds }
   let lastMp3 = null;          // { blob, name }
 
-  // Encoder runs in a worker so the page stays responsive.
+  // Encoder runs in a worker so the page stays responsive. The page hands it the audio in
+  // pieces and gets MP3 bytes back as they are final (stream encoder): memory in the worker
+  // stays small however long the file is.
+  const PIECE = 1 << 18;
   const workerSrc = `
+    let ex = null, s = 0, bufs = [];
+    const result = () => new Uint8Array(ex.memory.buffer, ex.mp3_result_ptr() >>> 0, ex.mp3_result_len() >>> 0).slice();
+    const fail = () => { throw new Error(new TextDecoder().decode(result())); };
     self.onmessage = async (e) => {
-      const { wasm, left, right, sampleRate, vbr, value, mode } = e.data;
+      const m = e.data;
       try {
-        const { instance } = await WebAssembly.instantiate(wasm, {});
-        const ex = instance.exports;
-        const n = left.length;
-        const put = (src) => {
-          const p = ex.mp3_alloc_f32(n);
-          const dst = new Float32Array(ex.memory.buffer, p >>> 0, n);
-          for (let i = 0; i < n; i++) dst[i] = src[i] * 32768;   // full scale → int16 units
-          return p;
-        };
-        const pl = put(left);
-        const pr = right ? put(right) : 0;
-        const t0 = performance.now();
-        const rc = ex.mp3_encode(pl, pr, n, sampleRate, vbr, value, mode);
-        const ms = performance.now() - t0;
-        const out = new Uint8Array(ex.memory.buffer, ex.mp3_result_ptr() >>> 0, ex.mp3_result_len() >>> 0).slice();
-        if (rc !== 0) throw new Error(new TextDecoder().decode(out));
-        self.postMessage({ ok: true, mp3: out.buffer, ms }, [out.buffer]);
+        if (m.type === "start") {
+          ({ instance: { exports: ex } } = await WebAssembly.instantiate(m.wasm, {}));
+          s = ex.mp3_stream_new(m.sampleRate, m.channels, m.vbr, m.value, m.mode);
+          if (s === 0) fail();
+          for (let c = 0; c < m.channels; c++) bufs.push(ex.mp3_alloc_f32(m.piece));
+          self.postMessage({ type: "next" });
+        } else if (m.type === "piece") {
+          const n = m.left.length;
+          [m.left, m.right].forEach((src, c) => {
+            if (!src) return;
+            const dst = new Float32Array(ex.memory.buffer, bufs[c] >>> 0, n);
+            for (let i = 0; i < n; i++) dst[i] = src[i] * 32768;   // full scale → int16 units
+          });
+          if (ex.mp3_stream_encode(s, bufs[0], m.right ? bufs[1] : 0, n) !== 0) fail();
+          const out = result();
+          self.postMessage({ type: "next", mp3: out.buffer }, [out.buffer]);
+        } else if (m.type === "finish") {
+          if (ex.mp3_stream_finish(s) !== 0) fail();
+          const out = result();
+          if (ex.mp3_stream_tag(s) !== 0) fail();
+          const tag = result();
+          ex.mp3_stream_free(s);
+          self.postMessage({ type: "done", mp3: out.buffer, tag: tag.buffer }, [out.buffer, tag.buffer]);
+        }
       } catch (err) {
-        self.postMessage({ ok: false, error: String(err && err.message || err) });
+        self.postMessage({ type: "error", error: String(err && err.message || err) });
       }
     };`;
   const wasmBytes = Uint8Array.from(atob(WASM_B64), c => c.charCodeAt(0));
@@ -235,7 +248,11 @@
       const right = audio.numberOfChannels > 1 ? audio.getChannelData(1) : null;
       setSource(file.name.replace(/\.[^.]+$/, ""), left, right);
     } catch (e) {
-      setStatus("Your browser can't read this file. Try WAV, FLAC or MP3.", "err");
+      // The browser decodes the whole file into memory first (about 21 MB per stereo minute),
+      // so very long files can fail here even though the encoder itself streams.
+      setStatus(file.size > 500e6
+        ? "Your browser couldn't decode this file: it may be too long to hold in memory. Try a shorter file."
+        : "Your browser can't read this file. Try WAV, FLAC or MP3.", "err");
     }
   }
 
@@ -294,6 +311,7 @@
   // ---- Encode ----
   $("encodeBtn").addEventListener("click", () => {
     if (!source) return;
+    const src = source;   // loading another file meanwhile must not change this encode
     const vbr = useVbr ? 1 : 0;
     const value = Number(useVbr ? $("vbr").value : $("cbr").value);
     const mode = Number($("stereo").value);
@@ -301,32 +319,53 @@
     $("encodeBtn").disabled = true;
     setStatus("Encoding …", "busy");
     const t0 = performance.now();
-    const tick = setInterval(() => setStatus(`Encoding … ${((performance.now() - t0) / 1000).toFixed(1)} s`, "busy"), 200);
+    const total = src.left.length;
+    let pos = 0;
+    const parts = [];
     const worker = new Worker(URL.createObjectURL(new Blob([workerSrc], { type: "text/javascript" })));
+    const fail = text => { worker.terminate(); $("encodeBtn").disabled = false; setStatus(text, "err"); };
     worker.onmessage = e => {
-      clearInterval(tick);
+      const m = e.data;
+      if (m.type === "error") { fail("Encoding failed: " + m.error); return; }
+      if (m.mp3) parts.push(m.mp3);
+      if (m.type === "next") {
+        // Hand over the next piece (a copy, transferred), or ask for the end of the stream.
+        if (pos >= total) { worker.postMessage({ type: "finish" }); return; }
+        const end = Math.min(pos + PIECE, total);
+        const left = src.left.slice(pos, end), right = src.right ? src.right.slice(pos, end) : null;
+        worker.postMessage({ type: "piece", left, right }, right ? [left.buffer, right.buffer] : [left.buffer]);
+        pos = end;
+        setStatus(`Encoding … ${Math.floor(100 * pos / total)} %`, "busy");
+        return;
+      }
+      // Done: the Xing/LAME tag frame replaces the placeholder at the start of the stream.
       worker.terminate();
       $("encodeBtn").disabled = false;
-      if (!e.data.ok) { setStatus("Encoding failed: " + e.data.error, "err"); return; }
-      const bytes = e.data.mp3.byteLength;
-      const blob = new Blob([e.data.mp3], { type: "audio/mpeg" });
-      lastMp3 = { blob, name: `${source.name}-${label}.mp3` };
+      const ms = performance.now() - t0;
+      const tag = new Uint8Array(m.tag);
+      for (let i = 0, o = 0; i < parts.length && o < tag.length; i++) {
+        const u = new Uint8Array(parts[i]), k = Math.min(u.length, tag.length - o);
+        u.set(tag.subarray(o, o + k));
+        o += k;
+      }
+      const blob = new Blob(parts, { type: "audio/mpeg" });
+      const bytes = blob.size;
+      lastMp3 = { blob, name: `${src.name}-${label}.mp3` };
       $("sSize").textContent = fmtSize(bytes);
-      $("sRate").textContent = Math.round(bytes * 8 / source.seconds / 1000) + " kbps";
-      $("sDur").textContent = fmtTime(source.seconds);
-      $("sSpeed").textContent = Math.round(source.seconds / (e.data.ms / 1000)) + "×";
+      $("sRate").textContent = Math.round(bytes * 8 / src.seconds / 1000) + " kbps";
+      $("sDur").textContent = fmtTime(src.seconds);
+      $("sSpeed").textContent = Math.round(src.seconds / (ms / 1000)) + "×";
       const player = $("player");
       player.hidden = false;
       player.src = URL.createObjectURL(blob);
       player.onerror = () => { player.hidden = true; };
       $("result").hidden = false;
-      setStatus(`Done in ${(e.data.ms / 1000).toFixed(1)} s.`, "done");
+      setStatus(`Done in ${(ms / 1000).toFixed(1)} s.`, "done");
       setStatus("", "", $("saveStatus"));
     };
-    worker.onerror = () => { clearInterval(tick); $("encodeBtn").disabled = false; setStatus("Encoding failed in the browser.", "err"); };
-    const left = source.left.slice(), right = source.right ? source.right.slice() : null;
-    worker.postMessage({ wasm: wasmBytes, left, right, sampleRate: RATE, vbr, value, mode },
-                       right ? [left.buffer, right.buffer] : [left.buffer]);
+    worker.onerror = () => fail("Encoding failed in the browser.");
+    worker.postMessage({ type: "start", wasm: wasmBytes, sampleRate: RATE, channels: src.right ? 2 : 1,
+                         vbr, value, mode, piece: PIECE });
   });
 
   // ---- Save: the viewer's downloads capability inside Claude, a plain link elsewhere ----

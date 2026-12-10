@@ -253,6 +253,16 @@ impl StreamEncoder {
         self.stats
     }
 
+    /// Whether `finish` has been called.
+    pub fn is_finished(&self) -> bool {
+        self.finished
+    }
+
+    /// Input channel count given to `new`.
+    pub fn input_channels(&self) -> usize {
+        self.in_channels
+    }
+
     /// Adds samples (int16 units, one slice per input channel, all the same length, any
     /// length incl. 0) and returns the MP3 bytes that are final (possibly none).
     ///

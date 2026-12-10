@@ -1,8 +1,8 @@
 #!/bin/bash
 # Long-input check for the WebAssembly build (32-bit usize): encodes a generated 25-minute stereo
-# signal with a WASM build that has overflow checks on and compares it byte for byte with the
-# native Rust CLI. Catches arithmetic that only overflows on long input (positions × rates,
-# offsets × 256, …), which the short test signals never reach.
+# signal with a WASM build that has overflow checks on, whole and through the stream encoder,
+# and compares it byte for byte with the native Rust CLI. Catches arithmetic that only overflows
+# on long input (positions × rates, offsets × 256, …), which the short test signals never reach.
 # usage: tools/wasm_long_check.sh [minutes]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -33,13 +33,14 @@ w.close()
 EOF
 
 fail=0
-for spec in "0 128" "0 320" "0 32" "0 8" "1 0" "1 2" "1 5" "1 9"; do
+for spec in "0 128 0" "0 320 0" "0 32 0" "0 8 0" "1 0 0" "1 2 0" "1 5 0" "1 9 0" "0 128 262144" "1 2 262144" "0 32 4097"; do
   set -- $spec
   if [ "$1" = 0 ]; then opt="-b $2"; t="CBR $2"; else opt="-V $2"; t="V$2"; fi
+  if [ "$3" = 0 ]; then t="$t (whole)"; else t="$t (stream, $3 per call)"; fi
   rust/target/release/mp3enc-rust -q $opt "$T/long.wav" "$T/native.mp3"
-  if ! node "$T/node_test.mjs" "$T/long.wav" "$T/wasm.mp3" "$1" "$2" > /dev/null 2> "$T/err"; then
+  if ! node "$T/node_test.mjs" "$T/long.wav" "$T/wasm.mp3" "$1" "$2" "$3" > "$T/log" 2> "$T/err"; then
     echo "$t: WASM error: $(head -3 "$T/err")"; fail=1; continue
   fi
-  if cmp -s "$T/native.mp3" "$T/wasm.mp3"; then echo "$t: identical"; else echo "$t: DIFFERS"; fail=1; fi
+  if cmp -s "$T/native.mp3" "$T/wasm.mp3"; then echo "$t: identical, $(tail -1 "$T/log" | sed 's/.*wasm memory/wasm memory/')"; else echo "$t: DIFFERS"; fail=1; fi
 done
 exit $fail

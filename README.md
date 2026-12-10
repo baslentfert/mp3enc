@@ -46,7 +46,8 @@ swift/.build/release/mp3enc-swift -V 2 recording.wav recording.m4a     # AAC via
 
 Every implementation can also stream: feed PCM in pieces, get MP3 bytes as soon as they are final,
 memory stays a few frames (Rust `StreamEncoder`, Go `NewStreamEncoder`, Kotlin/C# `Mp3StreamEncoder`,
-C++ `mp3enc::StreamEncoder` and C `mp3_stream_*`). In Swift:
+C++ `mp3enc::StreamEncoder` and C `mp3_stream_*`; the Rust C/WebAssembly interface has `mp3_stream_*`
+too, which the web page uses). In Swift:
 
 ```swift
 let enc = try MP3StreamEncoder(sampleRate: 44100, channels: 2, config: EncoderConfig())

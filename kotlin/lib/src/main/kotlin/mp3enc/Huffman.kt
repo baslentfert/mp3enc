@@ -114,10 +114,13 @@ public object Huffman {
         return (bt.toLong() shl 32) or bc.toLong()
     }
 
-    /** Choose big_values / count1 split, region split and tables; count the part3 bits. */
-    public fun analyze(ix: IntArray, blockType: Int, sfbLong: IntArray): HuffInfo {
+    /**
+     * Choose big_values / count1 split, region split and tables; count the part3 bits.
+     * `shortRegion0`: end of region0 in short blocks, 3 · sfbShort[3] (36; 72 at 8 kHz).
+     */
+    public fun analyze(ix: IntArray, blockType: Int, sfbLong: IntArray, shortRegion0: Int): HuffInfo {
         val info = HuffInfo()
-        HuffAnalyzer().analyze(ix, blockType, sfbLong, info)
+        HuffAnalyzer().analyze(ix, blockType, sfbLong, shortRegion0, info)
         return info
     }
 
@@ -174,8 +177,11 @@ public class HuffAnalyzer {
     private val memoGen = IntArray(23 * 23)
     private var gen = 0
 
-    /** Choose big_values / count1 split, region split and tables; count the part3 bits into `info`. */
-    public fun analyze(ix: IntArray, blockType: Int, sfbLong: IntArray, info: HuffInfo) {
+    /**
+     * Choose big_values / count1 split, region split and tables; count the part3 bits into `info`.
+     * `shortRegion0`: end of region0 in short blocks, 3 · sfbShort[3] (36; 72 at 8 kHz).
+     */
+    public fun analyze(ix: IntArray, blockType: Int, sfbLong: IntArray, shortRegion0: Int, info: HuffInfo) {
         var i = 576
         while (i > 1 && ix[i - 1] == 0 && ix[i - 2] == 0) i -= 2
         val count1End = i
@@ -202,9 +208,9 @@ public class HuffAnalyzer {
         val costs = costs
         val bigBits: Int
         if (blockType != 0) {
-            // Window switching: region0 = lines 0..36 (short; sfbShort[3]·3) or 0..sfbLong[8]
-            // (start/stop: 36 in MPEG-1, 54 in LSF), region1 = rest.
-            val r1 = minOf(if (blockType == 2) 36 else sfbLong[8], bigEnd)
+            // Window switching: region0 = lines 0..sfbShort[3]·3 (short) or 0..sfbLong[8]
+            // (start/stop: 36 in MPEG-1, 54 in LSF, 108 at 8 kHz), region1 = rest.
+            val r1 = minOf(if (blockType == 2) shortRegion0 else sfbLong[8], bigEnd)
             val m0 = Huffman.segmentCosts(ix, 0, r1, costs, pairs)
             val b0 = Huffman.bestTable(m0) { costs[it] }
             val m1 = Huffman.segmentCosts(ix, r1, bigEnd, costs, pairs)

@@ -84,14 +84,15 @@ func frameBytes(kbps, fs uint32, padding, lsf bool) int {
 	return int(k*kbps/fs) + int(b2u(padding))
 }
 
-// header: srIndex is the table index from sampleRateIndex (0..2 MPEG-1, 3..5 LSF).
+// header: srIndex is the table index from sampleRateIndex (0..2 MPEG-1, 3..5 MPEG-2 LSF,
+// 6..8 MPEG-2.5).
 func header(bitrateIndex, srIndex int, padding bool, mode Mode, modeExt uint32) [4]byte {
-	lsf := srIndex >= 3
 	var w bitWriter
-	w.put(0xFFF, 12)    // sync
-	w.put(b2u(!lsf), 1) // ID: 1 = MPEG-1, 0 = MPEG-2 LSF
-	w.put(1, 2)         // layer III
-	w.put(1, 1)         // no CRC
+	w.put(0x7FF, 11) // sync
+	// Version: 3 = MPEG-1, 2 = MPEG-2, 0 = MPEG-2.5.
+	w.put([3]uint32{3, 2, 0}[srIndex/3], 2)
+	w.put(1, 2) // layer III
+	w.put(1, 1) // no CRC
 	w.put(uint32(bitrateIndex), 4)
 	w.put(uint32(srIndex%3), 2)
 	w.put(b2u(padding), 1)

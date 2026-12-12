@@ -72,13 +72,18 @@ public static class Bitstream
         return (int)(k * (uint)kbps / (uint)fs) + (padding ? 1 : 0);
     }
 
-    /// <summary><paramref name="srIndex"/> is the table index from Layout.SampleRateIndex (0..2 MPEG-1, 3..5 LSF).</summary>
+    /// <summary>
+    /// <paramref name="srIndex"/> is the table index from Layout.SampleRateIndex (0..2 MPEG-1,
+    /// 3..5 MPEG-2 LSF, 6..8 MPEG-2.5).
+    /// </summary>
+    private static readonly uint[] s_versionBits = [3, 2, 0];
+
     public static byte[] Header(int bitrateIndex, int srIndex, bool padding, Mode mode, int modeExt)
     {
-        bool lsf = srIndex >= 3;
         var bw = new BitWriter();
-        bw.Put(0xFFFu, 12); // sync
-        bw.Put(!lsf, 1); // ID: 1 = MPEG-1, 0 = MPEG-2 LSF
+        bw.Put(0x7FFu, 11); // sync
+        // Version: 3 = MPEG-1, 2 = MPEG-2, 0 = MPEG-2.5.
+        bw.Put(s_versionBits[srIndex / 3], 2);
         bw.Put(1u, 2); // layer III
         bw.Put(1u, 1); // no CRC
         bw.Put(bitrateIndex, 4);

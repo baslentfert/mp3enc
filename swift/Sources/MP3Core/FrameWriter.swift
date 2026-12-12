@@ -34,13 +34,15 @@ struct FrameWriter {
         }
     }
 
+    /// End of Huffman region0 in short blocks: 3 · sfbShort[3] (36; 72 at 8 kHz).
+    var shortRegion0: Int { 3 * Tables.sfbShort[srIndex][3] }
     var sideInfoBytes: Int { MP3Encoder.sideInfoBytes(nch: nch, lsf: lsf) }
     var bitrates: [Int] { MP3Encoder.bitrateTable(lsf: lsf) }
     var reservoirBytes: Int { free.count }
 
     private func header(_ w: inout BitWriter, bitrateIndex: Int, padding: Int, modeExtension: Int) {
-        w.write(0xFFF, 12)
-        w.write(lsf ? 0 : 1, 1) // ID: 1 = MPEG-1, 0 = MPEG-2 LSF
+        w.write(0x7FF, 11)      // sync
+        w.write([3, 2, 0][srIndex / 3], 2) // version: 3 = MPEG-1, 2 = MPEG-2, 0 = MPEG-2.5
         w.write(1, 2)           // Layer III
         w.write(1, 1)           // no CRC
         w.write(bitrateIndex, 4)
@@ -89,7 +91,7 @@ struct FrameWriter {
                     }
                 }
                 precondition(main.bitCount - before == gc.part2Bits, "part2 mismatch")
-                Huffman.write(gc.ix, gc.sign, gc.huff, type: gc.type, sfbLong: sfbLong, to: &main)
+                Huffman.write(gc.ix, gc.sign, gc.huff, type: gc.type, sfbLong: sfbLong, shortRegion0: shortRegion0, to: &main)
                 precondition(main.bitCount - before == gc.bits, "part3 mismatch \(main.bitCount - before) vs \(gc.bits)")
             }
         }

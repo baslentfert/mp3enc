@@ -19,7 +19,8 @@ final class MP3CoreTests: XCTestCase {
     func testHuffmanCountMatchesWrite() {
         var rng = SystemRandomNumberGenerator()
         for trial in 0..<400 {
-            let sfb = Tables.sfbLong[trial % 6]  // MPEG-1 and LSF (start/stop region0 = sfbLong[8])
+            let sr = trial % 9  // MPEG-1, LSF and MPEG-2.5 (start/stop region0 = sfbLong[8])
+            let sfb = Tables.sfbLong[sr], shortRegion0 = 3 * Tables.sfbShort[sr][3]
             let type = [BlockType.normal, .start, .short, .stop][trial % 4]
             let scale = [1, 2, 4, 16, 200, 9000][trial % 6]
             var ix = [Int32](repeating: 0, count: 576)
@@ -29,27 +30,31 @@ final class MP3CoreTests: XCTestCase {
                 ix[i] = Int32(min(8191, Int.random(in: 0...decay, using: &rng) * (Int.random(in: 0..<3, using: &rng) == 0 ? 0 : 1)))
             }
             let sign = (0..<576).map { _ in Bool.random(using: &rng) }
-            let info = Huffman.analyze(ix, type: type, sfbLong: sfb)
+            let info = Huffman.analyze(ix, type: type, sfbLong: sfb, shortRegion0: shortRegion0)
             var w = BitWriter()
-            Huffman.write(ix, sign, info, type: type, sfbLong: sfb, to: &w)
+            Huffman.write(ix, sign, info, type: type, sfbLong: sfb, shortRegion0: shortRegion0, to: &w)
             XCTAssertEqual(w.bitCount, info.bits, "trial \(trial) type \(type)")
             XCTAssertLessThanOrEqual(info.bigValues, 288)
         }
     }
 
     /// Walks the frames of a stream: (ID bit of the last frame, its sample-rate field, frame count).
-    /// Handles MPEG-1 and MPEG-2 LSF frame sizes.
+    /// Handles MPEG-1, MPEG-2 LSF and MPEG-2.5 frame sizes.
     private func walk(_ mp3: [UInt8], file: StaticString = #filePath, line: UInt = #line) -> (id: Int, srField: Int, frames: Int) {
         var o = 0, frames = 0, id = 0, srf = 0
         while o + 4 <= mp3.count {
             guard mp3[o] == 0xFF, mp3[o + 1] & 0xE0 == 0xE0, mp3[o + 2] >> 4 != 0 else {
                 XCTFail("sync at \(o)", file: file, line: line); break
             }
-            id = Int(mp3[o + 1] >> 3) & 1
+            let version = Int(mp3[o + 1] >> 3) & 3  // 3 MPEG-1, 2 MPEG-2, 0 MPEG-2.5
+            guard let table = [3: 0, 2: 1, 0: 2][version] else {
+                XCTFail("reserved version at \(o)", file: file, line: line); break
+            }
+            id = version & 1
             let lsf = id == 0
             srf = Int((mp3[o + 2] >> 2) & 3)
             let br = MP3Encoder.bitrateTable(lsf: lsf)[Int(mp3[o + 2] >> 4)]
-            let sr = MP3Encoder.sampleRates[srf + (lsf ? 3 : 0)]
+            let sr = MP3Encoder.sampleRates[srf + 3 * table]
             o += MP3Encoder.frameBytes(kbps: br, sampleRate: sr, padding: Int((mp3[o + 2] >> 1) & 1), lsf: lsf)
             frames += 1
         }
@@ -99,6 +104,34 @@ final class MP3CoreTests: XCTestCase {
                 if case .cbr = rate { XCTAssertEqual(tag, "Info") } else { XCTAssertEqual(tag, "Xing") }
             }
         }
+    }
+
+    /// MPEG-2.5 streams at 11.025 / 12 / 8 kHz: version bits 00, frames of 576 samples,
+    /// mirrors rust encoder::tests::mpeg25_streams.
+    func testMPEG25Streams() throws {
+        for (fs, field) in [(11025, 0), (12000, 1), (8000, 2)] {
+            for rate in [EncoderConfig.Rate.cbr(8), .cbr(16), .cbr(64), .vbr(4)] {
+                let stereo = tone(fs, seconds: 1)
+                for audio in [stereo, PCMAudio(sampleRate: fs, channels: [stereo.channels[0]])] {
+                    var config = EncoderConfig()
+                    config.rate = rate
+                    let enc = try MP3Encoder(audio: audio, config: config)
+                    let mp3 = enc.encode()
+                    XCTAssertEqual(enc.sampleRate, fs)
+                    XCTAssertEqual((mp3[1] >> 3) & 3, 0, "version bits")
+                    let w = walk(mp3)
+                    XCTAssertEqual(w.srField, field)
+                    XCTAssertEqual(w.frames, (fs + 1057 + 575) / 576 + 1)  // + tag frame
+                }
+            }
+        }
+        // Downsampling to an MPEG-2.5 rate on request.
+        var config = EncoderConfig()
+        config.rate = .cbr(16)
+        config.outRate = 8000
+        let e = try MP3Encoder(audio: tone(44100, seconds: 0.5), config: config)
+        XCTAssertEqual(e.sampleRate, 8000)
+        XCTAssertEqual(walk(e.encode()).srField, 2)
     }
 
     /// Automatic and forced coded rates, mirrors rust encoder::tests::forced_lsf_resampling.
@@ -180,7 +213,7 @@ final class MP3CoreTests: XCTestCase {
     }
 
     func testRejectsUnsupportedRate() {
-        XCTAssertThrowsError(try MP3Encoder(audio: PCMAudio(sampleRate: 11025, channels: [[0]]), config: EncoderConfig()))
+        XCTAssertThrowsError(try MP3Encoder(audio: PCMAudio(sampleRate: 11000, channels: [[0]]), config: EncoderConfig()))
     }
 
     /// Feeding the stream encoder in pieces of any size (0 and 1 included) gives the same bytes

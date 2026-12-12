@@ -19,7 +19,7 @@ public enum EncoderError: Error, CustomStringConvertible {
 
     public var description: String {
         switch self {
-        case .sampleRate(let r): return "sample rate \(r) Hz not supported (MPEG-1: 32000, 44100, 48000; MPEG-2: 16000, 22050, 24000)"
+        case .sampleRate(let r): return "sample rate \(r) Hz not supported (MPEG-1: 32000, 44100, 48000; MPEG-2: 16000, 22050, 24000; MPEG-2.5: 8000, 11025, 12000)"
         case .bitrate(let b, let r): return "invalid bitrate \(b) kbps at \(r) Hz (MPEG-1: 32…320, MPEG-2 LSF: 8…160)"
         case .resample(let from, let to): return "cannot encode \(from) Hz input at \(to) Hz"
         case .bitrateNeedsMPEG1(let b): return "\(b) kbps needs a sample rate of 32 kHz or more"
@@ -38,11 +38,12 @@ public struct EncodeStats {
 /// MPEG-1 / MPEG-2 LSF Layer III encoder (DESIGN.md).
 public final class MP3Encoder {
     static let bitrates = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320]
-    /// MPEG-2 LSF (16 / 22.05 / 24 kHz) bitrates.
+    /// MPEG-2 LSF (16 / 22.05 / 24 kHz) and MPEG-2.5 (8 / 11.025 / 12 kHz) bitrates.
     static let bitratesLSF = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]
     /// Table index of a sample rate: 0..2 MPEG-1 (44.1 / 48 / 32 kHz), 3..5 MPEG-2 LSF
-    /// (22.05 / 24 / 16 kHz). The header field is `index % 3`, the ID bit `index < 3`.
-    static let sampleRates = [44100, 48000, 32000, 22050, 24000, 16000]
+    /// (22.05 / 24 / 16 kHz), 6..8 MPEG-2.5 (11.025 / 12 / 8 kHz, coded like LSF). The header
+    /// field is `index % 3`, the version bits `[3, 2, 0][index / 3]`.
+    static let sampleRates = [44100, 48000, 32000, 22050, 24000, 16000, 11025, 12000, 8000]
     static func bitrateTable(lsf: Bool) -> [Int] { lsf ? bitratesLSF : bitrates }
     /// Frame length in bytes: 144000·kbps/fs (MPEG-1, 1152 samples) or 72000·kbps/fs (LSF, 576).
     static func frameBytes(kbps: Int, sampleRate: Int, padding: Int, lsf: Bool) -> Int {

@@ -264,6 +264,14 @@ type quantizer struct {
 	ix        [576]uint32
 }
 
+// shortRegion0 is the end of Huffman region0 in short blocks: 3·sfbShort[3] (band 3 of window 0).
+func (q *quantizer) shortRegion0() int {
+	if q.layout.short {
+		return 3 * q.layout.bands[9].lo
+	}
+	return 36
+}
+
 // reset prepares q for a new granule/channel (avoids reallocating the line buffers).
 func (q *quantizer) reset(l *layout, blockType uint8, sfbLong *[23]int, xr *[576]float64, xmin []float64) {
 	q.layout, q.blockType, q.sfbLong, q.xmin = l, blockType, sfbLong, xmin
@@ -368,7 +376,7 @@ func (qz *quantizer) bits(p *params) (uint32, bool) {
 	if !qz.quantize(p) {
 		return 0, false
 	}
-	h := huffAnalyze(&qz.ix, qz.blockType, qz.sfbLong)
+	h := huffAnalyze(&qz.ix, qz.blockType, qz.sfbLong, qz.shortRegion0())
 	return qz.part2Bits(p) + h.bits, true
 }
 
@@ -576,7 +584,7 @@ func (qz *quantizer) finish(p *params, c *coded) *coded {
 		panic("finish() called with overflowing parameters")
 	}
 	*c = coded{blockType: qz.blockType, params: *p, ix: qz.ix, neg: qz.neg}
-	c.huff = huffAnalyze(&qz.ix, qz.blockType, qz.sfbLong)
+	c.huff = huffAnalyze(&qz.ix, qz.blockType, qz.sfbLong, qz.shortRegion0())
 	if qz.layout.lsf {
 		cc, b, preflag := lsfScalefactorCompress(&p.sf, qz.layout.short)
 		if preflag {

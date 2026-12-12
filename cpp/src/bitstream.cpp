@@ -19,10 +19,11 @@ std::size_t frame_bytes(std::uint32_t kbps, std::uint32_t fs, bool padding, bool
 
 std::array<std::uint8_t, 4> header(std::size_t bitrate_index, std::size_t sr_index, bool padding, Mode mode,
                                    std::uint32_t mode_ext) {
-    const bool lsf = sr_index >= 3;
+    // Version: 3 = MPEG-1, 2 = MPEG-2, 0 = MPEG-2.5.
+    constexpr std::array<std::uint32_t, 3> VERSION{3, 2, 0};
     BitWriter bw;
-    bw.put(0xFFF, 12);        // sync
-    bw.put(lsf ? 0 : 1, 1);   // ID: 1 = MPEG-1, 0 = MPEG-2 LSF
+    bw.put(0x7FF, 11);  // sync
+    bw.put(VERSION[sr_index / 3], 2);
     bw.put(1, 2);             // layer III
     bw.put(1, 1);             // no CRC
     bw.put(static_cast<std::uint32_t>(bitrate_index), 4);

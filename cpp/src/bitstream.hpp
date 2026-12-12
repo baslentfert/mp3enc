@@ -26,7 +26,8 @@ std::size_t side_info_bytes(std::size_t nch, bool lsf);
 /// Frame length in bytes: 144000·kbps/fs (MPEG-1, 1152 samples) or 72000·kbps/fs (LSF, 576).
 std::size_t frame_bytes(std::uint32_t kbps, std::uint32_t fs, bool padding, bool lsf);
 
-/// `sr_index` is the table index from sample_rate_index (0..2 MPEG-1, 3..5 LSF).
+/// `sr_index` is the table index from sample_rate_index (0..2 MPEG-1, 3..5 MPEG-2 LSF,
+/// 6..8 MPEG-2.5).
 std::array<std::uint8_t, 4> header(std::size_t bitrate_index, std::size_t sr_index, bool padding, Mode mode,
                                    std::uint32_t mode_ext);
 

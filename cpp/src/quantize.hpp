@@ -96,6 +96,10 @@ private:
     [[nodiscard]] std::optional<double> band_noise(const Band& b, std::int32_t q) const;
     [[nodiscard]] std::int32_t band_q(const Band& b, double xmin) const;
     bool quantize(const Params& p);
+    /// End of Huffman region0 in short blocks: 3 · sfbShort[3] (band 3 of window 0).
+    [[nodiscard]] std::size_t short_region0() const {
+        return layout_->short_blocks ? 3 * layout_->bands[9].lo : 36;
+    }
     [[nodiscard]] std::uint32_t part2_bits(const Params& p) const;
     [[nodiscard]] Params candidate(std::span<const std::int32_t> qb, std::int32_t maxq, std::int32_t tail, bool scale,
                                    bool pre) const;

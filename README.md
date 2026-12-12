@@ -1,7 +1,7 @@
 # mp3enc
 
 An MPEG-1 Layer III (MP3) encoder written from scratch, in several languages
-(MPEG-2 LSF, 16–24 kHz, at low bitrates; Rust also MPEG-2.5, 8/11.025/12 kHz):
+(MPEG-2 LSF, 16–24 kHz, at low bitrates; MPEG-2.5, 8/11.025/12 kHz):
 
 | language | directory | build | tests | notes |
 |---|---|---|---|---|
@@ -32,7 +32,7 @@ mp3enc-cs    (same options, WAV input only; csharp/mp3enc-cs/bin/Release/net10.0
   -V 2        variable bitrate, 0 = best quality … 9 = smallest (default -V 2)
   -m j|s|m    joint stereo (default), stereo, mono
   --lowpass   lowpass frequency in Hz
-  --resample  encode at this sample rate (16000 … 48000, ≤ input; Rust from 8000)
+  --resample  encode at this sample rate (8000 … 48000, ≤ input)
   --no-tag    no Xing/LAME info frame (then no gapless info)
 ```
 

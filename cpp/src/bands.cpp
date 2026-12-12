@@ -12,6 +12,9 @@ std::optional<std::size_t> sample_rate_index(std::uint32_t fs) {
         case 22050: return 3;
         case 24000: return 4;
         case 16000: return 5;
+        case 11025: return 6;
+        case 12000: return 7;
+        case 8000: return 8;
         default: return std::nullopt;
     }
 }

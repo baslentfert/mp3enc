@@ -226,6 +226,9 @@ public class Quantizer(
     private val huff = HuffAnalyzer()
     private val info = HuffInfo()
 
+    /** End of Huffman region0 in short blocks: 3 · sfbShort[3] (band 3 of window 0). */
+    private val shortRegion0 = if (layout.short) 3 * layout.bands[9].lo else 36
+
     init {
         for (i in 0 until 576) {
             val a = Math.abs(xr[i])
@@ -299,7 +302,7 @@ public class Quantizer(
     /** Total bits (part2 + part3) for parameters, or -1 on overflow. */
     public fun bits(p: Params): Long {
         if (!quantize(p)) return -1
-        huff.analyze(ix, blockType, sfbLong, info)
+        huff.analyze(ix, blockType, sfbLong, shortRegion0, info)
         return (part2Bits(p) + info.bits).toLong()
     }
 
@@ -467,7 +470,7 @@ public class Quantizer(
     public fun finish(p: Params): Coded {
         check(quantize(p)) { "finish() called with overflowing parameters" }
         val huff = HuffInfo()
-        this.huff.analyze(ix, blockType, sfbLong, huff)
+        this.huff.analyze(ix, blockType, sfbLong, shortRegion0, huff)
         val params = p.copy()
         val compress: Int
         val part2: Int

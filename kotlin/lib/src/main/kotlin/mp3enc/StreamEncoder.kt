@@ -81,7 +81,7 @@ public class Mp3StreamEncoder(sampleRate: Int, channels: Int, config: Config) {
         val fs = to
         sr = sampleRateIndex(fs.toLong())
         if (sr < 0) {
-            throw Mp3Exception("sample rate $fs Hz not supported (MPEG-1: 32000, 44100, 48000; MPEG-2: 16000, 22050, 24000)")
+            throw Mp3Exception("sample rate $fs Hz not supported (MPEG-1: 32000, 44100, 48000; MPEG-2: 16000, 22050, 24000; MPEG-2.5: 8000, 11025, 12000)")
         }
         if (channels < 1 || channels > 2) {
             throw Mp3Exception("$channels channels not supported (1 or 2 only)")

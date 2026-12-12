@@ -119,9 +119,12 @@ public static class Huffman
         return (bt, bc);
     }
 
-    /// <summary>Choose big_values / count1 split, region split and tables; count the part3 bits.</summary>
+    /// <summary>
+    /// Choose big_values / count1 split, region split and tables; count the part3 bits.
+    /// <paramref name="shortRegion0"/>: end of region0 in short blocks, 3 · sfbShort[3] (36; 72 at 8 kHz).
+    /// </summary>
     [SkipLocalsInit]
-    public static HuffInfo Analyze(ReadOnlySpan<uint> ix, int blockType, int[] sfbLong)
+    public static HuffInfo Analyze(ReadOnlySpan<uint> ix, int blockType, int[] sfbLong, int shortRegion0)
     {
         int i = 576;
         while (i > 1 && ix[i - 1] == 0 && ix[i - 2] == 0) i -= 2;
@@ -146,9 +149,9 @@ public static class Huffman
         uint bigBits;
         if (blockType != 0)
         {
-            // Window switching: region0 = lines 0..36 (short) or 0..sfbLong[8]
-            // (start/stop: 36 in MPEG-1, 54 in LSF), region1 = rest.
-            int r1 = Math.Min(blockType == 2 ? 36 : sfbLong[8], bigEnd);
+            // Window switching: region0 = lines 0..sfbShort[3]·3 (short) or 0..sfbLong[8]
+            // (start/stop: 36 in MPEG-1, 54 in LSF, 108 at 8 kHz), region1 = rest.
+            int r1 = Math.Min(blockType == 2 ? shortRegion0 : sfbLong[8], bigEnd);
             uint m0 = SegmentCosts(ix, 0, r1, costs);
             var (t0, c0) = BestTable(m0, costs);
             uint m1 = SegmentCosts(ix, r1, bigEnd, costs);

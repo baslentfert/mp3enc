@@ -254,7 +254,7 @@ std::uint32_t Quantizer::part2_bits(const Params& p) const {
 
 std::optional<std::uint32_t> Quantizer::bits(const Params& p) {
     if (!quantize(p)) return std::nullopt;
-    return part2_bits(p) + huffman_analyze(ix_, block_type_, *sfb_long_).bits;
+    return part2_bits(p) + huffman_analyze(ix_, block_type_, *sfb_long_, short_region0()).bits;
 }
 
 Params Quantizer::ideal() {
@@ -392,7 +392,7 @@ Params Quantizer::fill(const Params& p, std::uint32_t target) {
 Coded Quantizer::finish(const Params& p) {
     if (!quantize(p)) throw std::logic_error("finish() called with overflowing parameters");
     Coded c;
-    c.huff = huffman_analyze(ix_, block_type_, *sfb_long_);
+    c.huff = huffman_analyze(ix_, block_type_, *sfb_long_, short_region0());
     c.params = p;
     if (layout_->lsf) {
         const auto [sc, bits, preflag] = lsf_scalefactor_compress(p.sf, layout_->short_blocks);

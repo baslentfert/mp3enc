@@ -291,7 +291,8 @@ public class HuffmanTests
                 ix[i] = rng.Below(lim);
                 neg[i] = rng.Below(2) == 1;
             }
-            var info = Huffman.Analyze(ix, blockType, Tables.SfbLong[iter % 6]);
+            int sr = iter % 9;
+            var info = Huffman.Analyze(ix, blockType, Tables.SfbLong[sr], 3 * Tables.SfbShort[sr][3]);
             var bw = new BitWriter();
             Huffman.Write(bw, ix, neg, info);
             Assert.Equal((int)info.Bits, bw.BitLen);
@@ -330,12 +331,14 @@ public class EncoderTests
         int i = 0, n = 0, id = 0, srf = 0;
         while (i < bytes.Length)
         {
-            Assert.True(bytes[i] == 0xFF, $"sync at {i}");
-            id = (bytes[i + 1] >> 3) & 1;
+            Assert.True(bytes[i] == 0xFF && (bytes[i + 1] & 0xE0) == 0xE0, $"sync at {i}");
+            int version = (bytes[i + 1] >> 3) & 3; // 3 MPEG-1, 2 MPEG-2, 0 MPEG-2.5
+            id = version & 1;
             bool lsf = id == 0;
             int bi = bytes[i + 2] >> 4, sf = (bytes[i + 2] >> 2) & 3, pad = (bytes[i + 2] >> 1) & 1;
             srf = sf;
-            int fs = lsf ? new[] { 22050, 24000, 16000 }[sf] : new[] { 44100, 48000, 32000 }[sf];
+            int table = version switch { 3 => 0, 2 => 1, 0 => 2, _ => throw new InvalidOperationException($"reserved version at {i}") };
+            int fs = new[] { new[] { 44100, 48000, 32000 }, new[] { 22050, 24000, 16000 }, new[] { 11025, 12000, 8000 } }[table][sf];
             i += Bitstream.FrameBytes(Bitstream.BitratesFor(lsf)[bi], fs, pad == 1, lsf);
             n++;
         }
@@ -371,6 +374,32 @@ public class EncoderTests
                 Assert.Equal(rate.IsCbr ? "Info"u8.ToArray() : "Xing"u8.ToArray(), e.Bytes[(4 + 17)..(4 + 21)]);
             }
         }
+    }
+
+    /// <summary>MPEG-2.5 streams at 11.025 / 12 / 8 kHz: version bits 00, frames of 576 samples.</summary>
+    [Fact]
+    public void Mpeg25Streams()
+    {
+        foreach (var (fs, field) in new[] { (11025, 0), (12000, 1), (8000, 2) })
+        {
+            foreach (var rate in new[] { RateMode.Cbr(8), RateMode.Cbr(16), RateMode.Cbr(64), RateMode.Vbr(4) })
+            {
+                var stereo = Tone(fs, 1.0);
+                var mono = new Audio { SampleRate = fs, Channels = [Tone(fs, 1.0).Channels[0]] };
+                foreach (var audio in new[] { stereo, mono })
+                {
+                    var e = Encoder.Encode(audio, new Config { Rate = rate });
+                    Assert.Equal(fs, e.SampleRate);
+                    Assert.Equal(0, (e.Bytes[1] >> 3) & 3); // version bits
+                    var (_, srf, frames) = Walk(e.Bytes);
+                    Assert.Equal(field, srf);
+                    Assert.Equal((fs + 1057 + 575) / 576 + 1, frames); // + tag frame
+                }
+            }
+        }
+        // Downsampling to an MPEG-2.5 rate on request.
+        var d = Encoder.Encode(Tone(44100, 0.5), new Config { Rate = RateMode.Cbr(16), OutRate = 8000 });
+        Assert.Equal((8000, 2), (d.SampleRate, Walk(d.Bytes).Srf));
     }
 
     [Fact]
@@ -514,7 +543,7 @@ public class StreamingTests
     {
         foreach (var (fs, nch, cfg) in new[]
         {
-            (11025, 2, new Config()),
+            (11000, 2, new Config()),
             (44100, 3, new Config()),
             (44100, 2, new Config { Rate = RateMode.Cbr(100) }),
             (44100, 2, new Config { Rate = RateMode.Vbr(10) }),

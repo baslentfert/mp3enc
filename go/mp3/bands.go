@@ -37,8 +37,8 @@ type layout struct {
 	sr int
 }
 
-// sampleRateIndex: 0..2 MPEG-1 (44.1 / 48 / 32 kHz), 3..5 MPEG-2 LSF (22.05 / 24 / 16 kHz).
-// The header field is index % 3, the ID bit index < 3.
+// sampleRateIndex: 0..2 MPEG-1 (44.1 / 48 / 32 kHz), 3..5 MPEG-2 LSF (22.05 / 24 / 16 kHz),
+// 6..8 MPEG-2.5 (11.025 / 12 / 8 kHz). The header field is index % 3, the version index / 3.
 func sampleRateIndex(fs uint32) (int, bool) {
 	switch fs {
 	case 44100:
@@ -53,6 +53,12 @@ func sampleRateIndex(fs uint32) (int, bool) {
 		return 4, true
 	case 16000:
 		return 5, true
+	case 11025:
+		return 6, true
+	case 12000:
+		return 7, true
+	case 8000:
+		return 8, true
 	}
 	return 0, false
 }

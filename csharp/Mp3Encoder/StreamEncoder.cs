@@ -135,7 +135,7 @@ public sealed class Mp3StreamEncoder
         int fs = to;
         int sr = Layout.SampleRateIndex(fs);
         if (sr < 0)
-            throw new EncoderException($"sample rate {fs} Hz not supported (MPEG-1: 32000, 44100, 48000; MPEG-2: 16000, 22050, 24000)");
+            throw new EncoderException($"sample rate {fs} Hz not supported (MPEG-1: 32000, 44100, 48000; MPEG-2: 16000, 22050, 24000; MPEG-2.5: 8000, 11025, 12000)");
         if (channels <= 0 || channels > 2)
             throw new EncoderException($"{channels} channels not supported (1 or 2 only)");
         // MPEG-2 LSF: one granule per frame, 8-bit main_data_begin, own bitrate table.

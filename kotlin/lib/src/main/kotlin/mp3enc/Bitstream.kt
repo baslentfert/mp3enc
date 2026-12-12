@@ -5,7 +5,10 @@ package mp3enc
 public object Bitstream {
     public val BITRATES: IntArray = intArrayOf(0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)
 
-    /** MPEG-2 LSF (16 / 22.05 / 24 kHz) bitrates. */
+    /** Header version bits by `srIndex / 3`: 3 = MPEG-1, 2 = MPEG-2, 0 = MPEG-2.5. */
+    private val VERSION_BITS = intArrayOf(3, 2, 0)
+
+    /** MPEG-2 LSF (16 / 22.05 / 24 kHz) and MPEG-2.5 (8 / 11.025 / 12 kHz) bitrates. */
     public val BITRATES_LSF: IntArray = intArrayOf(0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160)
 
     /** Bitrate table of the MPEG version. */
@@ -29,12 +32,15 @@ public object Bitstream {
         return (k * kbps / fs).toInt() + if (padding) 1 else 0
     }
 
-    /** `srIndex` is the table index from [sampleRateIndex] (0..2 MPEG-1, 3..5 LSF). */
+    /**
+     * `srIndex` is the table index from [sampleRateIndex] (0..2 MPEG-1, 3..5 MPEG-2 LSF,
+     * 6..8 MPEG-2.5).
+     */
     public fun header(bitrateIndex: Int, srIndex: Int, padding: Boolean, mode: Int, modeExt: Int): ByteArray {
-        val lsf = srIndex >= 3
         val bw = BitWriter()
-        bw.put(0xFFF, 12) // sync
-        bw.put(if (lsf) 0 else 1, 1) // ID: 1 = MPEG-1, 0 = MPEG-2 LSF
+        bw.put(0x7FF, 11) // sync
+        // Version: 3 = MPEG-1, 2 = MPEG-2, 0 = MPEG-2.5.
+        bw.put(VERSION_BITS[srIndex / 3], 2)
         bw.put(1, 2) // layer III
         bw.put(1, 1) // no CRC
         bw.put(bitrateIndex, 4)

@@ -9,7 +9,7 @@ func usage() -> Never {
       -V 0-9      variable bitrate quality, 0 = best (default -V 2)
       -m j|s|m    joint stereo (default), stereo, mono
       --lowpass   lowpass frequency in Hz (default depends on bitrate/quality)
-      --resample  coded sample rate in Hz (16000 … 48000, ≤ input; default depends on bitrate)
+      --resample  coded sample rate in Hz (8000 … 48000, ≤ input; default depends on bitrate)
       --no-tag    no Xing/LAME info frame (no gapless info)
       input       WAV, or anything macOS can decode (FLAC, AIFF, M4A, MP3 …)
       output      .mp3 uses this encoder; .m4a uses Apple's AAC encoder

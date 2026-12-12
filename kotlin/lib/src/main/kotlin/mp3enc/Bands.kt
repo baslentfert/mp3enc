@@ -31,7 +31,7 @@ public class Band(
 
 public class Layout(
     @JvmField public val short: Boolean,
-    /** MPEG-2 LSF sample rate (scalefactors coded with the 9-bit scalefac_compress). */
+    /** MPEG-2 LSF or MPEG-2.5 sample rate (scalefactors coded with the 9-bit scalefac_compress). */
     @JvmField public val lsf: Boolean,
     @JvmField public val bands: Array<Band>,
     /** Frequency spacing of the lines in Hz. */
@@ -76,7 +76,8 @@ public class Layout(
 
 /**
  * Table index of a sample rate: 0..2 MPEG-1 (44.1 / 48 / 32 kHz), 3..5 MPEG-2 LSF
- * (22.05 / 24 / 16 kHz), -1 if unsupported. The header field is `index % 3`, the ID bit `index < 3`.
+ * (22.05 / 24 / 16 kHz), 6..8 MPEG-2.5 (11.025 / 12 / 8 kHz), -1 if unsupported. The header
+ * field is `index % 3`, the version bits are selected by `index / 3`.
  */
 public fun sampleRateIndex(fs: Long): Int = when (fs) {
     44100L -> 0
@@ -85,6 +86,9 @@ public fun sampleRateIndex(fs: Long): Int = when (fs) {
     22050L -> 3
     24000L -> 4
     16000L -> 5
+    11025L -> 6
+    12000L -> 7
+    8000L -> 8
     else -> -1
 }
 

@@ -260,6 +260,9 @@ public sealed class Quantizer
     private uint[] _ix = new uint[576];
     private readonly int[] _qb;
 
+    /// <summary>End of Huffman region0 in short blocks: 3 · sfbShort[3] (band 3 of window 0).</summary>
+    private int ShortRegion0 => _layout.Short ? 3 * _layout.Bands[9].Lo : 36;
+
     public Quantizer(Layout layout, int blockType, int[] sfbLong, ReadOnlySpan<double> xr, double[] xmin)
     {
         _layout = layout;
@@ -352,7 +355,7 @@ public sealed class Quantizer
     public long Bits(in Params p)
     {
         if (!QuantizeAll(p)) return -1;
-        return Part2Bits(p) + Huffman.Analyze(_ix, _blockType, _sfbLong).Bits;
+        return Part2Bits(p) + Huffman.Analyze(_ix, _blockType, _sfbLong, ShortRegion0).Bits;
     }
 
     /// <summary>Ideal (noise-shaped) parameters, DESIGN §7 steps 1–4.</summary>
@@ -537,7 +540,7 @@ public sealed class Quantizer
     {
         bool ok = QuantizeAll(p);
         if (!ok) throw new InvalidOperationException("Finish() called with overflowing parameters");
-        var huff = Huffman.Analyze(_ix, _blockType, _sfbLong);
+        var huff = Huffman.Analyze(_ix, _blockType, _sfbLong, ShortRegion0);
         var prm = p;
         int scalefacCompress, part2Bits;
         if (_layout.Lsf)

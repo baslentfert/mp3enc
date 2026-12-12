@@ -147,8 +147,8 @@ type regionMemo struct {
 }
 
 // huffAnalyze chooses the big_values / count1 split, region split and tables, and counts
-// the part3 bits.
-func huffAnalyze(ix *[576]uint32, blockType uint8, sfbLong *[23]int) huffInfo {
+// the part3 bits. shortRegion0: end of region0 in short blocks, 3·sfbShort[3] (36; 72 at 8 kHz).
+func huffAnalyze(ix *[576]uint32, blockType uint8, sfbLong *[23]int, shortRegion0 int) huffInfo {
 	i := 576
 	for i > 1 && ix[i-1] == 0 && ix[i-2] == 0 {
 		i -= 2
@@ -177,11 +177,11 @@ func huffAnalyze(ix *[576]uint32, blockType uint8, sfbLong *[23]int) huffInfo {
 	var costs [32]uint32
 	var bigBits uint32
 	if blockType != 0 {
-		// Window switching: region0 = lines 0..36 (short; sfbShort[3]·3) or 0..sfbLong[8]
-		// (start/stop: 36 in MPEG-1, 54 in LSF), region1 = rest.
+		// Window switching: region0 = lines 0..sfbShort[3]·3 (short) or 0..sfbLong[8]
+		// (start/stop: 36 in MPEG-1, 54 in LSF, 108 at 8 kHz), region1 = rest.
 		r1 := sfbLong[8]
 		if blockType == 2 {
-			r1 = 36
+			r1 = shortRegion0
 		}
 		r1 = min(r1, bigEnd)
 		m0 := segmentCosts(ix, 0, r1, &costs)

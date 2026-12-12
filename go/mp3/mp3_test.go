@@ -305,7 +305,8 @@ func TestHuffmanCountMatchesWrittenBits(t *testing.T) {
 			ix[i] = r.below(lim)
 			neg[i] = r.below(2) == 1
 		}
-		info := huffAnalyze(&ix, blockType, &sfbLongTab[iter%6])
+		sr := iter % 9
+		info := huffAnalyze(&ix, blockType, &sfbLongTab[sr], 3*sfbShortTab[sr][3])
 		var w bitWriter
 		huffWrite(&w, &ix, &neg, &info)
 		if uint32(w.bitLen()) != info.bits {
@@ -447,14 +448,20 @@ func walk(t *testing.T, b []byte) (byte, byte, int) {
 	i, n := 0, 0
 	var id, srf byte
 	for i < len(b) {
-		if b[i] != 0xFF {
+		if b[i] != 0xFF || b[i+1]&0xE0 != 0xE0 {
 			t.Fatalf("sync at %d", i)
 		}
-		id = (b[i+1] >> 3) & 1
+		version := (b[i+1] >> 3) & 3 // 3 MPEG-1, 2 MPEG-2, 0 MPEG-2.5
+		id = version & 1
 		lsf := id == 0
 		bi, sf, pad := b[i+2]>>4, (b[i+2]>>2)&3, (b[i+2]>>1)&1
 		srf = sf
-		fs := [2][3]uint32{{44100, 48000, 32000}, {22050, 24000, 16000}}[b2i(lsf)][sf]
+		table := map[byte]int{3: 0, 2: 1, 0: 2}
+		tab, ok := table[version]
+		if !ok {
+			t.Fatalf("reserved version at %d", i)
+		}
+		fs := [3][3]uint32{{44100, 48000, 32000}, {22050, 24000, 16000}, {11025, 12000, 8000}}[tab][sf]
 		i += frameBytes(bitrates(lsf)[bi], fs, pad == 1, lsf)
 		n++
 	}
@@ -558,6 +565,50 @@ func TestLSFStreams(t *testing.T) {
 	}
 }
 
+// MPEG-2.5 streams at 11.025 / 12 / 8 kHz: version bits 00, frames of 576 samples.
+func TestMPEG25Streams(t *testing.T) {
+	for _, c := range []struct {
+		fs    uint32
+		field byte
+	}{{11025, 0}, {12000, 1}, {8000, 2}} {
+		for _, rate := range []RateMode{CBR(8), CBR(16), CBR(64), VBR(4)} {
+			stereo := tone(c.fs, 1.0)
+			mono := &Audio{SampleRate: c.fs, Channels: [][]float32{tone(c.fs, 1.0).Channels[0]}}
+			for _, audio := range []*Audio{stereo, mono} {
+				cfg := DefaultConfig()
+				cfg.Rate = rate
+				e, err := Encode(audio, cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if e.SampleRate != c.fs {
+					t.Errorf("rate %d", e.SampleRate)
+				}
+				if v := (e.Bytes[1] >> 3) & 3; v != 0 {
+					t.Errorf("fs %d %v: version bits %d", c.fs, rate, v)
+				}
+				_, srf, frames := walk(t, e.Bytes)
+				if srf != c.field {
+					t.Errorf("fs %d: srf %d", c.fs, srf)
+				}
+				if want := (int(c.fs)+1057+575)/576 + 1; frames != want { // + tag frame
+					t.Errorf("fs %d %v %d ch: %d frames, want %d", c.fs, rate, len(audio.Channels), frames, want)
+				}
+			}
+		}
+	}
+	// Downsampling to an MPEG-2.5 rate on request.
+	cfg := DefaultConfig()
+	cfg.Rate, cfg.OutRate = CBR(16), u32(8000)
+	e, err := Encode(tone(44100, 0.5), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, srf, _ := walk(t, e.Bytes); e.SampleRate != 8000 || srf != 2 {
+		t.Errorf("resample to 8000: rate %d srf %d", e.SampleRate, srf)
+	}
+}
+
 func TestForcedLSFResampling(t *testing.T) {
 	a := tone(44100, 0.5)
 	enc := func(cfg Config) *Encoded {
@@ -640,7 +691,7 @@ func TestTablesMatchFunctions(t *testing.T) {
 	for i := 0; i <= maxIX; i++ {
 		check("pow43", xpow(float64(i), 4.0/3.0), pow43Tab[i])
 	}
-	for sr, fs := range []uint32{44100, 48000, 32000, 22050, 24000, 16000} {
+	for sr, fs := range []uint32{44100, 48000, 32000, 22050, 24000, 16000, 11025, 12000, 8000} {
 		l := longLayout(sr, fs)
 		for i := 0; i < 576; i++ {
 			check("athDb", athDB(float64(float64(i)+0.5)*l.lineHz), athDbLong[sr][i])
@@ -791,7 +842,7 @@ func TestStreamEncoderErrors(t *testing.T) {
 		fs  uint32
 		ch  int
 		cfg Config
-	}{{11025, 1, DefaultConfig()}, {44100, 3, DefaultConfig()}, {44100, 0, DefaultConfig()},
+	}{{11000, 1, DefaultConfig()}, {44100, 3, DefaultConfig()}, {44100, 0, DefaultConfig()},
 		{44100, 2, Config{Rate: CBR(100)}}, {44100, 2, Config{Rate: VBR(10)}}, {22050, 2, Config{Rate: CBR(320)}}} {
 		_, err := NewStreamEncoder(c.fs, c.ch, c.cfg)
 		_, werr := Encode(&Audio{SampleRate: c.fs, Channels: make([][]float32, c.ch)}, c.cfg)

@@ -233,7 +233,7 @@ TEST(huffman_count_matches_written_bits) {
             ix[i] = rng.below(lim);
             neg[i] = rng.below(2) == 1;
         }
-        const HuffInfo info = huffman_analyze(ix, block_type, SFB_LONG[iter % 6]);
+        const HuffInfo info = huffman_analyze(ix, block_type, SFB_LONG[iter % 9], 3 * SFB_SHORT[iter % 9][3]);
         BitWriter bw;
         huffman_write(bw, ix, neg, info);
         CHECK_MSG(bw.bit_len() == info.bits, "iter " + std::to_string(iter));
@@ -412,16 +412,22 @@ std::tuple<std::uint8_t, std::uint8_t, std::size_t> walk(const std::vector<std::
     std::uint8_t id = 0;
     std::uint8_t srf = 0;
     while (i < bytes.size()) {
-        CHECK_MSG(bytes[i] == 0xFF, "sync at " + std::to_string(i));
-        if (bytes[i] != 0xFF) return {0xFF, 0xFF, 0};
-        id = (bytes[i + 1] >> 3) & 1;
+        const bool sync = bytes[i] == 0xFF && (bytes[i + 1] & 0xE0) == 0xE0;
+        CHECK_MSG(sync, "sync at " + std::to_string(i));
+        if (!sync) return {0xFF, 0xFF, 0};
+        const std::uint8_t version = (bytes[i + 1] >> 3) & 3;  // 3 MPEG-1, 2 MPEG-2, 0 MPEG-2.5
+        CHECK_MSG(version != 1, "reserved version at " + std::to_string(i));
+        if (version == 1) return {0xFF, 0xFF, 0};
+        id = version & 1;
         const bool lsf = id == 0;
         const std::size_t bi = bytes[i + 2] >> 4;
         const std::uint8_t sf = (bytes[i + 2] >> 2) & 3;
         const std::uint8_t pad = (bytes[i + 2] >> 1) & 1;
         srf = sf;
-        constexpr std::array<std::array<std::uint32_t, 3>, 2> rates{{{44100, 48000, 32000}, {22050, 24000, 16000}}};
-        i += frame_bytes(bitrates(lsf)[bi], rates[lsf ? 1 : 0][sf], pad == 1, lsf);
+        constexpr std::array<std::array<std::uint32_t, 3>, 3> rates{
+            {{44100, 48000, 32000}, {22050, 24000, 16000}, {11025, 12000, 8000}}};
+        const std::size_t table = version == 3 ? 0 : version == 2 ? 1 : 2;
+        i += frame_bytes(bitrates(lsf)[bi], rates[table][sf], pad == 1, lsf);
         ++n;
     }
     CHECK(i == bytes.size());
@@ -460,6 +466,27 @@ TEST(lsf_streams) {
             CHECK(tag == (std::holds_alternative<Cbr>(rate) ? "Info" : "Xing"));
         }
     }
+}
+
+/// MPEG-2.5 streams at 11.025 / 12 / 8 kHz: version bits 00, frames of 576 samples.
+TEST(mpeg25_streams) {
+    for (const auto [fs, field] : {std::pair<std::uint32_t, std::uint8_t>{11025, 0}, {12000, 1}, {8000, 2}}) {
+        for (const RateMode rate : {RateMode{Cbr{8}}, RateMode{Cbr{16}}, RateMode{Cbr{64}}, RateMode{Vbr{4}}}) {
+            const Audio stereo = tone(fs, 1.0);
+            const Audio mono{.sample_rate = fs, .channels = {stereo.channels[0]}};
+            for (const Audio& a : {stereo, mono}) {
+                const Encoded e = encode(a, with(rate));
+                CHECK(e.sample_rate == fs);
+                CHECK(((e.bytes[1] >> 3) & 3) == 0);  // version bits
+                const auto [id, srf, frames] = walk(e.bytes);
+                CHECK(srf == field);
+                CHECK(frames == (fs + TOTAL_LAG + 575) / 576 + 1);  // + tag frame
+            }
+        }
+    }
+    // Downsampling to an MPEG-2.5 rate on request.
+    const Encoded e = encode(tone(44100, 0.5), with(Cbr{16}, 8000));
+    CHECK(e.sample_rate == 8000 && std::get<1>(walk(e.bytes)) == 2);
 }
 
 TEST(forced_lsf_resampling) {
@@ -627,7 +654,7 @@ TEST(streaming_errors) {
         }
         return {};
     };
-    for (const auto& [fs, ch, cfg] : {std::tuple{11025U, std::size_t{1}, Config{}}, std::tuple{44100U, std::size_t{3}, Config{}},
+    for (const auto& [fs, ch, cfg] : {std::tuple{11000U, std::size_t{1}, Config{}}, std::tuple{44100U, std::size_t{3}, Config{}},
                                       std::tuple{44100U, std::size_t{0}, Config{}}, std::tuple{44100U, std::size_t{2}, with(Cbr{100})},
                                       std::tuple{44100U, std::size_t{2}, with(Vbr{10})},
                                       std::tuple{22050U, std::size_t{2}, with(Cbr{320}, 22050)},
@@ -668,9 +695,9 @@ TEST(c_abi) {
     CHECK(mp3_encode(l, r, n, 44100, 0, 128, 0) == 0);
     const std::vector<std::uint8_t> got(mp3_result_ptr(), mp3_result_ptr() + mp3_result_len());
     CHECK(got == encode(a, with(Cbr{128})).bytes);
-    CHECK(mp3_encode(l, nullptr, n, 11025, 1, 2, 0) == 1);
+    CHECK(mp3_encode(l, nullptr, n, 11000, 1, 2, 0) == 1);
     const std::string msg(mp3_result_ptr(), mp3_result_ptr() + mp3_result_len());
-    CHECK(msg.starts_with("sample rate 11025 Hz not supported"));
+    CHECK(msg.starts_with("sample rate 11000 Hz not supported"));
     mp3_free_f32(l, n);
     mp3_free_f32(r, n);
 }
@@ -703,9 +730,9 @@ TEST(c_abi_stream) {
     mp3_stream_free(s);
     mp3_stream_free(nullptr);
 
-    CHECK(mp3_stream_create(11025, 1, 1, 2, 0) == nullptr);
+    CHECK(mp3_stream_create(11000, 1, 1, 2, 0) == nullptr);
     const std::string msg(mp3_result_ptr(), mp3_result_ptr() + mp3_result_len());
-    CHECK(msg.starts_with("sample rate 11025 Hz not supported"));
+    CHECK(msg.starts_with("sample rate 11000 Hz not supported"));
     CHECK(mp3_stream_create(44100, 3, 1, 2, 0) == nullptr);
 }
 

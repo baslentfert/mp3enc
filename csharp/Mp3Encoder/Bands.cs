@@ -44,7 +44,7 @@ public sealed class Layout
 
     /// <summary>
     /// Table index of a sample rate: 0..2 MPEG-1 (44.1 / 48 / 32 kHz), 3..5 MPEG-2 LSF
-    /// (22.05 / 24 / 16 kHz); −1 if unsupported.
+    /// (22.05 / 24 / 16 kHz), 6..8 MPEG-2.5 (11.025 / 12 / 8 kHz); −1 if unsupported.
     /// </summary>
     public static int SampleRateIndex(int fs) => fs switch
     {
@@ -54,6 +54,9 @@ public sealed class Layout
         22050 => 3,
         24000 => 4,
         16000 => 5,
+        11025 => 6,
+        12000 => 7,
+        8000 => 8,
         _ => -1,
     };
 

@@ -98,7 +98,8 @@ void write_value_extra(BitWriter& bw, std::uint32_t v, bool neg, std::uint32_t l
 
 }  // namespace
 
-HuffInfo huffman_analyze(const Spectrum& ix, std::uint8_t block_type, const std::array<std::size_t, 23>& sfb_long) {
+HuffInfo huffman_analyze(const Spectrum& ix, std::uint8_t block_type, const std::array<std::size_t, 23>& sfb_long,
+                         std::size_t short_region0) {
     std::size_t i = 576;
     while (i > 1 && ix[i - 1] == 0 && ix[i - 2] == 0) i -= 2;
     const std::size_t count1_end = i;
@@ -124,9 +125,9 @@ HuffInfo huffman_analyze(const Spectrum& ix, std::uint8_t block_type, const std:
     Costs costs{};
     std::uint32_t big_bits = 0;
     if (block_type != 0) {
-        // Window switching: region0 = lines 0..36 (short; sfbShort[3]·3) or 0..sfbLong[8]
-        // (start/stop: 36 in MPEG-1, 54 in LSF), region1 = rest.
-        const std::size_t r1 = std::min<std::size_t>(block_type == 2 ? 36 : sfb_long[8], big_end);
+        // Window switching: region0 = lines 0..sfbShort[3]·3 (short) or 0..sfbLong[8]
+        // (start/stop: 36 in MPEG-1, 54 in LSF, 108 at 8 kHz), region1 = rest.
+        const std::size_t r1 = std::min<std::size_t>(block_type == 2 ? short_region0 : sfb_long[8], big_end);
         const std::uint32_t m0 = segment_costs(ix, 0, r1, costs);
         const auto [t0, c0] = best_table(m0, [&](std::size_t t) { return costs[t]; });
         const std::uint32_t m1 = segment_costs(ix, r1, big_end, costs);

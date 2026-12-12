@@ -49,7 +49,8 @@ struct Layout {
 };
 
 /// Table index of a sample rate: 0..2 MPEG-1 (44.1 / 48 / 32 kHz), 3..5 MPEG-2 LSF
-/// (22.05 / 24 / 16 kHz). The header field is index % 3, the ID bit index < 3.
+/// (22.05 / 24 / 16 kHz), 6..8 MPEG-2.5 (11.025 / 12 / 8 kHz). The header field is
+/// index % 3, the version index / 3.
 std::optional<std::size_t> sample_rate_index(std::uint32_t fs);
 
 /// Both layouts for one sample rate.

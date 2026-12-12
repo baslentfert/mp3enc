@@ -101,7 +101,8 @@ class HuffmanTest {
                 ix[i] = rng.below(lim)
                 neg[i] = rng.below(2) == 1
             }
-            val info = Huffman.analyze(ix, blockType, Tables.sfbLong[iter % 6])
+            val sr = iter % 9
+            val info = Huffman.analyze(ix, blockType, Tables.sfbLong[sr], 3 * Tables.sfbShort[sr][3])
             val bw = BitWriter()
             Huffman.write(bw, ix, neg, info)
             assertEquals(info.bits.toLong(), bw.bitLen(), "iter $iter")

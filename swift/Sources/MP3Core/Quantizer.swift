@@ -37,12 +37,15 @@ struct Quantizer {
     let sfbLong: [Int]
     /// MPEG-2 LSF: scalefactors coded with the 9-bit scalefac_compress (DESIGN.md §12).
     let lsf: Bool
+    /// End of Huffman region0 in short blocks: 3 · sfbShort[3] (36; 72 at 8 kHz).
+    let shortRegion0: Int
 
-    init(long: BandLayout, short: BandLayout, sfbLong: [Int], lsf: Bool = false) {
+    init(long: BandLayout, short: BandLayout, sfbLong: [Int], lsf: Bool = false, shortRegion0: Int = 36) {
         self.long = long
         self.short = short
         self.sfbLong = sfbLong
         self.lsf = lsf
+        self.shortRegion0 = shortRegion0
     }
 
     // MARK: band helpers
@@ -235,7 +238,7 @@ struct Quantizer {
     func evaluate(_ gc: inout GranuleChannel) -> Int? {
         guard quantize(&gc) else { return nil }
         gc.part2Bits = lsf ? Self.part2LSF(&gc) : Self.part2(&gc)
-        gc.huff = Huffman.analyze(gc.ix, type: gc.type, sfbLong: sfbLong)
+        gc.huff = Huffman.analyze(gc.ix, type: gc.type, sfbLong: sfbLong, shortRegion0: shortRegion0)
         return gc.bits
     }
 

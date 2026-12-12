@@ -103,7 +103,7 @@ public final class MP3StreamEncoder {
         case .vbr(let v): athOffset += Tuning.vbrAthDelta[min(max(v, 0), 9)]
         }
         psy = PsyModel(sampleRate: rate, sfbLong: sfbLong, sfbShort: sfbShort, channels: nch, athOffset: athOffset)
-        quant = Quantizer(long: psy.long, short: psy.short, sfbLong: sfbLong, lsf: lsf)
+        quant = Quantizer(long: psy.long, short: psy.short, sfbLong: sfbLong, lsf: lsf, shortRegion0: 3 * sfbShort[3])
         writer = FrameWriter(sampleRate: rate, channels: nch, mode: cfg.mode)
         sbPrev = Array(repeating: Array(repeating: 0, count: 576), count: nch)
         sbCur = sbPrev

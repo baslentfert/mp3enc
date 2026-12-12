@@ -29,6 +29,8 @@ class BitstreamTest {
         // 64 kbps at 24 kHz (field 1), mono; 8 kbps at 16 kHz (field 2).
         assertContentEquals(bytes(0xF3, 0x84), Bitstream.header(8, 4, false, Bitstream.MODE_MONO, 0).copyOfRange(1, 3))
         assertEquals(0x18.toByte(), Bitstream.header(1, 5, false, Bitstream.MODE_MONO, 0)[2])
+        // MPEG-2.5 (version bits 00): 16 kbps at 8 kHz (table 8 -> field 2), mono, original.
+        assertContentEquals(bytes(0xFF, 0xE3, 0x28, 0xC4), Bitstream.header(2, 8, false, Bitstream.MODE_MONO, 0))
     }
 
     @Test

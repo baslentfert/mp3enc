@@ -9,8 +9,8 @@ enum AudioIO {
         var description: String { if case .convert(let s) = self { return s }; return "" }
     }
 
-    /// Sample rates the encoder takes as-is: MPEG-1 and MPEG-2 LSF.
-    static let mpegRates = [16000, 22050, 24000, 32000, 44100, 48000]
+    /// Sample rates the encoder takes as-is: MPEG-1, MPEG-2 LSF and MPEG-2.5.
+    static let mpegRates = [8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000]
 
     /// WAV at an MPEG rate goes through the built-in reader; everything else via AVFoundation.
     static func load(_ url: URL) throws -> PCMAudio {

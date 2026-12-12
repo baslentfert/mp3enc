@@ -98,7 +98,7 @@ func NewStreamEncoder(sampleRate uint32, channels int, cfg Config) (*StreamEncod
 	}
 	sr, ok := sampleRateIndex(fs)
 	if !ok {
-		return nil, fmt.Errorf("sample rate %d Hz not supported (MPEG-1: 32000, 44100, 48000; MPEG-2: 16000, 22050, 24000)", fs)
+		return nil, fmt.Errorf("sample rate %d Hz not supported (MPEG-1: 32000, 44100, 48000; MPEG-2: 16000, 22050, 24000; MPEG-2.5: 8000, 11025, 12000)", fs)
 	}
 	if channels <= 0 || channels > 2 {
 		return nil, fmt.Errorf("%d channels not supported (1 or 2 only)", channels)

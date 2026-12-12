@@ -85,7 +85,7 @@ class StreamEncoderTest {
 
     @Test
     fun streamErrorsAndMisuse() {
-        assertFailsWith<Mp3Exception> { Mp3StreamEncoder(11025, 1, Config()) }
+        assertFailsWith<Mp3Exception> { Mp3StreamEncoder(11000, 1, Config()) }
         assertFailsWith<Mp3Exception> { Mp3StreamEncoder(44100, 3, Config()) }
         assertFailsWith<Mp3Exception> { Mp3StreamEncoder(44100, 2, Config(rate = RateMode.Cbr(100))) }
         assertFailsWith<Mp3Exception> { Mp3StreamEncoder(44100, 2, Config(rate = RateMode.Vbr(10))) }

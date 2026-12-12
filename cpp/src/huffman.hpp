@@ -32,7 +32,9 @@ using Spectrum = std::array<std::uint32_t, 576>;
 using Signs = std::array<bool, 576>;
 
 /// Choose big_values / count1 split, region split and tables; count the part3 bits.
-HuffInfo huffman_analyze(const Spectrum& ix, std::uint8_t block_type, const std::array<std::size_t, 23>& sfb_long);
+/// `short_region0`: end of region0 in short blocks, 3 · sfbShort[3] (36; 72 at 8 kHz).
+HuffInfo huffman_analyze(const Spectrum& ix, std::uint8_t block_type, const std::array<std::size_t, 23>& sfb_long,
+                         std::size_t short_region0);
 
 /// Write part3 for one granule/channel. `neg[i]` is the sign of line i.
 void huffman_write(BitWriter& bw, const Spectrum& ix, const Signs& neg, const HuffInfo& info);

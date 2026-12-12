@@ -70,7 +70,8 @@ enum Huffman {
         return best
     }
 
-    static func analyze(_ ixArray: [Int32], type: BlockType, sfbLong: [Int]) -> HuffInfo {
+    /// `shortRegion0`: end of region0 in short blocks, 3 · sfbShort[3] (36; 72 at 8 kHz).
+    static func analyze(_ ixArray: [Int32], type: BlockType, sfbLong: [Int], shortRegion0: Int) -> HuffInfo {
         ixArray.withUnsafeBufferPointer { ix in
             var info = HuffInfo()
             var i = 576
@@ -95,9 +96,9 @@ enum Huffman {
             let count1Bits = min(bitsA, bitsB)
 
             if type != .normal {
-                // Window switching: region0 = lines 0..<36 (short; sfbShort[3]·3) or 0..<sfbLong[8]
-                // (start/stop: 36 in MPEG-1, 54 in LSF), region1 = rest.
-                let split = min(type == .short ? 36 : sfbLong[8], bvEnd)
+                // Window switching: region0 = lines 0..<sfbShort[3]·3 (short) or 0..<sfbLong[8]
+                // (start/stop: 36 in MPEG-1, 54 in LSF, 108 at 8 kHz), region1 = rest.
+                let split = min(type == .short ? shortRegion0 : sfbLong[8], bvEnd)
                 let r0 = bestTable(ix, 0, split), r1 = bestTable(ix, split, bvEnd)
                 info.tableSelect = [r0.table, r1.table, 0]
                 info.bits = r0.bits + r1.bits + count1Bits
@@ -162,11 +163,12 @@ enum Huffman {
         }
     }
 
-    static func write(_ ix: [Int32], _ sign: [Bool], _ info: HuffInfo, type: BlockType, sfbLong: [Int], to w: inout BitWriter) {
+    static func write(_ ix: [Int32], _ sign: [Bool], _ info: HuffInfo, type: BlockType, sfbLong: [Int], shortRegion0: Int,
+                      to w: inout BitWriter) {
         let bvEnd = info.bigValues * 2
         let r1Start: Int, r2Start: Int
         if type != .normal {
-            r1Start = type == .short ? 36 : sfbLong[8]; r2Start = 576
+            r1Start = type == .short ? shortRegion0 : sfbLong[8]; r2Start = 576
         } else {
             r1Start = sfbLong[info.region0Count + 1]
             r2Start = sfbLong[info.region0Count + info.region1Count + 2]

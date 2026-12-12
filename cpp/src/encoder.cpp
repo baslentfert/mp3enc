@@ -236,7 +236,8 @@ StreamEncoder::Impl::Impl(std::uint32_t fs_in, std::size_t channels, const Confi
     const auto sr_opt = sample_rate_index(fs);
     if (!sr_opt)
         throw Error("sample rate " + std::to_string(fs) +
-                    " Hz not supported (MPEG-1: 32000, 44100, 48000; MPEG-2: 16000, 22050, 24000)");
+                    " Hz not supported (MPEG-1: 32000, 44100, 48000; MPEG-2: 16000, 22050, 24000;"
+                    " MPEG-2.5: 8000, 11025, 12000)");
     sr = *sr_opt;
     if (channels == 0 || channels > 2) throw Error(std::to_string(channels) + " channels not supported (1 or 2 only)");
     lsf = sr >= 3;

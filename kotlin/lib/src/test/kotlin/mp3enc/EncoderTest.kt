@@ -15,14 +15,23 @@ class EncoderTest {
         var id = 0
         var srf = 0
         while (i < bytes.size) {
-            assertEquals(0xFF, bytes[i].toInt() and 0xFF, "sync at $i")
-            id = ((bytes[i + 1].toInt() and 0xFF) ushr 3) and 1
+            assertEquals(0xFF to 0xE0, (bytes[i].toInt() and 0xFF) to (bytes[i + 1].toInt() and 0xE0), "sync at $i")
+            val version = ((bytes[i + 1].toInt() and 0xFF) ushr 3) and 3 // 3 MPEG-1, 2 MPEG-2, 0 MPEG-2.5
+            id = version and 1
             val lsf = id == 0
             val b2 = bytes[i + 2].toInt() and 0xFF
             val bi = b2 ushr 4
             srf = (b2 ushr 2) and 3
             val pad = (b2 ushr 1) and 1
-            val fs = arrayOf(intArrayOf(44100, 48000, 32000), intArrayOf(22050, 24000, 16000))[if (lsf) 1 else 0][srf]
+            val table = when (version) {
+                3 -> 0
+                2 -> 1
+                0 -> 2
+                else -> throw AssertionError("reserved version at $i")
+            }
+            val fs = arrayOf(
+                intArrayOf(44100, 48000, 32000), intArrayOf(22050, 24000, 16000), intArrayOf(11025, 12000, 8000),
+            )[table][srf]
             i += Bitstream.frameBytes(Bitstream.bitrates(lsf)[bi], fs, pad == 1, lsf)
             n++
         }
@@ -73,6 +82,26 @@ class EncoderTest {
                 assertEquals(if (rate is RateMode.Cbr) "Info" else "Xing", tag(e, 17))
             }
         }
+    }
+
+    /** MPEG-2.5 streams at 11.025 / 12 / 8 kHz: version bits 00, frames of 576 samples. */
+    @Test
+    fun mpeg25Streams() {
+        for ((fs, field) in listOf(11025 to 0, 12000 to 1, 8000 to 2)) {
+            for (rate in listOf(RateMode.Cbr(8), RateMode.Cbr(16), RateMode.Cbr(64), RateMode.Vbr(4))) {
+                for (audio in listOf(tone(fs, 1.0), Audio(fs, arrayOf(tone(fs, 1.0).channels[0])))) {
+                    val e = Encoder.encode(audio, Config(rate = rate))
+                    assertEquals(fs, e.sampleRate)
+                    assertEquals(0, ((e.bytes[1].toInt() and 0xFF) ushr 3) and 3, "version bits")
+                    val w = walk(e.bytes)
+                    assertEquals(field, w.srField)
+                    assertEquals((fs + 1057 + 575) / 576 + 1, w.frames) // + tag frame
+                }
+            }
+        }
+        // Downsampling to an MPEG-2.5 rate on request.
+        val e = Encoder.encode(tone(44100, 0.5), Config(rate = RateMode.Cbr(16), outRate = 8000))
+        assertEquals(8000 to 2, e.sampleRate to walk(e.bytes).srField)
     }
 
     @Test

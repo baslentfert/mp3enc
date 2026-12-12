@@ -163,7 +163,7 @@ def spread_lin(dz):
     sf = 15.81 + 7.5 * t - 17.5 * math.sqrt(1.0 + t * t)
     return 0.0 if sf < -60.0 else 10.0 ** (sf / 10.0)
 
-RATES = [44100, 48000, 32000, 22050, 24000, 16000]
+RATES = [44100, 48000, 32000, 22050, 24000, 16000, 11025, 12000, 8000]
 psy = {"barkLong": [], "barkShort": [], "athDbLong": [], "athDbShort": [], "spreadLong": [], "spreadShort": []}
 for sr, fs in enumerate(RATES):
     for kind, t, nlines in (("Long", sfb_long[sr], 576), ("Short", sfb_short[sr], 192)):
@@ -223,7 +223,7 @@ def emit_go():
     L.append("// 2^(q/4) and 2^(-3q/16) for q = -290..45.")
     L += go_floats("qStepTab", q_step)
     L += go_floats("qInv34Tab", q_inv34)
-    L.append("// Psychoacoustic tables per sample-rate index (0..5): bark of each band centre, ATH in dB")
+    L.append("// Psychoacoustic tables per sample-rate index (0..8): bark of each band centre, ATH in dB")
     L.append("// per line (before the offset), linear spreading [maskee*parts + masker].")
     for k in ("barkLong", "barkShort", "athDbLong", "athDbShort", "spreadLong", "spreadShort"):
         L += go_floats2(k, psy[k])

@@ -77,12 +77,13 @@ pub fn frame_bytes(kbps: u32, fs: u32, padding: bool, lsf: bool) -> usize {
     (k * kbps / fs) as usize + padding as usize
 }
 
-/// `sr_index` is the table index from `bands::sample_rate_index` (0..2 MPEG-1, 3..5 LSF).
+/// `sr_index` is the table index from `bands::sample_rate_index` (0..2 MPEG-1, 3..5 MPEG-2 LSF,
+/// 6..8 MPEG-2.5).
 pub fn header(bitrate_index: usize, sr_index: usize, padding: bool, mode: Mode, mode_ext: u32) -> [u8; 4] {
-    let lsf = sr_index >= 3;
     let mut bw = BitWriter::new();
-    bw.put(0xFFF, 12); // sync
-    bw.put(!lsf as u32, 1); // ID: 1 = MPEG-1, 0 = MPEG-2 LSF
+    bw.put(0x7FF, 11); // sync
+    // Version: 3 = MPEG-1, 2 = MPEG-2, 0 = MPEG-2.5.
+    bw.put([3, 2, 0][sr_index / 3], 2);
     bw.put(1, 2); // layer III
     bw.put(1, 1); // no CRC
     bw.put(bitrate_index as u32, 4);

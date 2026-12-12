@@ -177,17 +177,39 @@ mod tests {
     fn walk(bytes: &[u8]) -> (u8, u8, usize) {
         let (mut i, mut n, mut id, mut srf) = (0, 0, 0, 0);
         while i < bytes.len() {
-            assert_eq!(bytes[i], 0xFF, "sync at {i}");
-            id = (bytes[i + 1] >> 3) & 1;
+            assert_eq!((bytes[i], bytes[i + 1] & 0xE0), (0xFF, 0xE0), "sync at {i}");
+            let version = (bytes[i + 1] >> 3) & 3; // 3 MPEG-1, 2 MPEG-2, 0 MPEG-2.5
+            id = version & 1;
             let lsf = id == 0;
             let (bi, sf, pad) = ((bytes[i + 2] >> 4) as usize, (bytes[i + 2] >> 2) & 3, (bytes[i + 2] >> 1) & 1);
             srf = sf;
-            let fs = [[44100, 48000, 32000], [22050, 24000, 16000]][lsf as usize][sf as usize];
+            let table = match version { 3 => 0, 2 => 1, 0 => 2, _ => panic!("reserved version at {i}") };
+            let fs = [[44100, 48000, 32000], [22050, 24000, 16000], [11025, 12000, 8000]][table][sf as usize];
             i += frame_bytes(bitrates(lsf)[bi], fs, pad == 1, lsf);
             n += 1;
         }
         assert_eq!(i, bytes.len());
         (id, srf, n)
+    }
+
+    /// MPEG-2.5 streams at 11.025 / 12 / 8 kHz: version bits 00, frames of 576 samples.
+    #[test]
+    fn mpeg25_streams() {
+        for (fs, field) in [(11025, 0u8), (12000, 1), (8000, 2)] {
+            for rate in [RateMode::Cbr(8), RateMode::Cbr(16), RateMode::Cbr(64), RateMode::Vbr(4)] {
+                for audio in [tone(fs, 1.0), Audio { sample_rate: fs, channels: vec![tone(fs, 1.0).channels.remove(0)] }] {
+                    let e = encode(&audio, &Config { rate, ..Config::default() }).unwrap();
+                    assert_eq!(e.sample_rate, fs);
+                    assert_eq!((e.bytes[1] >> 3) & 3, 0, "version bits");
+                    let (_, srf, frames) = walk(&e.bytes);
+                    assert_eq!(srf, field);
+                    assert_eq!(frames, (fs as usize + 1057).div_ceil(576) + 1); // + tag frame
+                }
+            }
+        }
+        // Downsampling to an MPEG-2.5 rate on request.
+        let e = encode(&tone(44100, 0.5), &Config { rate: RateMode::Cbr(16), out_rate: Some(8000), ..Config::default() }).unwrap();
+        assert_eq!((e.sample_rate, walk(&e.bytes).1), (8000, 2));
     }
 
     fn tone(fs: u32, secs: f64) -> Audio {

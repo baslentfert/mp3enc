@@ -106,7 +106,8 @@ fn best_table(max: u32, cost: impl Fn(usize) -> u32) -> (usize, u32) {
 }
 
 /// Choose big_values / count1 split, region split and tables; count the part3 bits.
-pub fn analyze(ix: &[u32; 576], block_type: u8, sfb_long: &[usize; 23]) -> HuffInfo {
+/// `short_region0`: end of region0 in short blocks, 3 · sfbShort[3] (36; 72 at 8 kHz).
+pub fn analyze(ix: &[u32; 576], block_type: u8, sfb_long: &[usize; 23], short_region0: usize) -> HuffInfo {
     let mut i = 576;
     while i > 1 && ix[i - 1] == 0 && ix[i - 2] == 0 {
         i -= 2;
@@ -137,9 +138,9 @@ pub fn analyze(ix: &[u32; 576], block_type: u8, sfb_long: &[usize; 23]) -> HuffI
     let mut costs = [0u32; 32];
     let big_bits;
     if block_type != 0 {
-        // Window switching: region0 = lines 0..36 (short; sfbShort[3]·3) or 0..sfbLong[8]
-        // (start/stop: 36 in MPEG-1, 54 in LSF), region1 = rest.
-        let r1 = if block_type == 2 { 36 } else { sfb_long[8] }.min(big_end);
+        // Window switching: region0 = lines 0..sfbShort[3]·3 (short) or 0..sfbLong[8]
+        // (start/stop: 36 in MPEG-1, 54 in LSF, 108 at 8 kHz), region1 = rest.
+        let r1 = if block_type == 2 { short_region0 } else { sfb_long[8] }.min(big_end);
         let m0 = segment_costs(ix, 0, r1, &mut costs);
         let (t0, c0) = best_table(m0, |t| costs[t]);
         let m1 = segment_costs(ix, r1, big_end, &mut costs);
@@ -245,7 +246,7 @@ pub fn write(bw: &mut BitWriter, ix: &[u32; 576], neg: &[bool; 576], info: &Huff
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tables::SFB_LONG;
+    use crate::tables::{SFB_LONG, SFB_SHORT};
 
     /// Tiny deterministic PRNG (xorshift64*).
     struct Rng(u64);
@@ -345,7 +346,8 @@ mod tests {
                 ix[i] = rng.below(lim);
                 neg[i] = rng.below(2) == 1;
             }
-            let info = analyze(&ix, block_type, &SFB_LONG[(iter % 6) as usize]);
+            let sr = (iter % 9) as usize;
+            let info = analyze(&ix, block_type, &SFB_LONG[sr], 3 * SFB_SHORT[sr][3]);
             let mut bw = BitWriter::new();
             write(&mut bw, &ix, &neg, &info);
             assert_eq!(bw.bit_len() as u32, info.bits, "iter {iter}");

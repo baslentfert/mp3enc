@@ -214,6 +214,11 @@ pub struct Quantizer<'a> {
 }
 
 impl<'a> Quantizer<'a> {
+    /// End of Huffman region0 in short blocks: 3 · sfbShort[3] (band 3 of window 0).
+    fn short_region0(&self) -> usize {
+        if self.layout.short { 3 * self.layout.bands[9].lo } else { 36 }
+    }
+
     pub fn new(
         layout: &'a Layout,
         block_type: u8,
@@ -319,7 +324,7 @@ impl<'a> Quantizer<'a> {
         if !self.quantize(p) {
             return None;
         }
-        Some(self.part2_bits(p) + huffman::analyze(&self.ix, self.block_type, self.sfb_long).bits)
+        Some(self.part2_bits(p) + huffman::analyze(&self.ix, self.block_type, self.sfb_long, self.short_region0()).bits)
     }
 
     /// Ideal (noise-shaped) parameters, DESIGN §7 steps 1–4.
@@ -491,7 +496,7 @@ impl<'a> Quantizer<'a> {
     pub fn finish(&mut self, p: &Params) -> Coded {
         let ok = self.quantize(p);
         assert!(ok, "finish() called with overflowing parameters");
-        let huff = huffman::analyze(&self.ix, self.block_type, self.sfb_long);
+        let huff = huffman::analyze(&self.ix, self.block_type, self.sfb_long, self.short_region0());
         let mut params = p.clone();
         let (scalefac_compress, part2_bits) = if self.layout.lsf {
             let (c, bits, preflag) = lsf_scalefactor_compress(&p.sf, self.layout.short);

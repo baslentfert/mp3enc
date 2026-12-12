@@ -52,6 +52,9 @@ pub fn sample_rate_index(fs: u32) -> Option<usize> {
         22050 => Some(3),
         24000 => Some(4),
         16000 => Some(5),
+        11025 => Some(6),
+        12000 => Some(7),
+        8000 => Some(8),
         _ => None,
     }
 }

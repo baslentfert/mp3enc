@@ -131,7 +131,7 @@ impl StreamEncoder {
         let cfg = Config { lowpass: Some(lp), ..cfg.clone() };
 
         let sr = sample_rate_index(fs).ok_or_else(|| {
-            format!("sample rate {fs} Hz not supported (MPEG-1: 32000, 44100, 48000; MPEG-2: 16000, 22050, 24000)")
+            format!("sample rate {fs} Hz not supported (MPEG-1: 32000, 44100, 48000; MPEG-2: 16000, 22050, 24000; MPEG-2.5: 8000, 11025, 12000)")
         })?;
         if channels == 0 || channels > 2 {
             return Err(format!("{channels} channels not supported (1 or 2 only)"));
@@ -750,7 +750,7 @@ mod tests {
     fn errors_match_batch() {
         let a = |fs, ch| Audio { sample_rate: fs, channels: vec![vec![0.0f32; 10]; ch] };
         for (fs, ch, cfg) in [
-            (11025, 1, Config::default()),
+            (11000, 1, Config::default()),
             (44100, 3, Config::default()),
             (44100, 0, Config::default()),
             (44100, 2, Config { rate: RateMode::Cbr(100), ..Config::default() }),
